@@ -4,14 +4,16 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 5.** `eval` evaluates one supplied context against the supported
+**Status: Block 6.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
 `StringLike` clauses, alternative values, multiple Allow/Deny statements,
 Statement objects and singleton Action/Federated arrays. Matching Denies
-override matching Allows. Candidate generation and AWS verification remain
-future work.
+override matching Allows. `generate` constructs a finite candidate array from
+an explicit offline GitHub context inventory, with legacy/immutable subject
+formats and branch, tag, environment and pull request contexts. AWS verification
+remains future work.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -32,6 +34,7 @@ go build -o bin/ghostid.exe ./cmd/ghostid
 ```
 ghostid eval --policy <trust-policy.json> --identity <identity.json>
 ghostid check --policy <trust-policy.json> --contract <contract.json> --identities <candidates.json> --role <role-arn>
+ghostid generate --inventory <inventory.json>
 ```
 
 An identity context is a synthetic JSON object. It is not a JWT:
@@ -242,14 +245,45 @@ can approve both supplied identities under the same broad policy.
 See [docs/contracts.md](docs/contracts.md) for the exact schemas, role validation,
 mixed-result behavior, and all seven credential-free demonstrations.
 
+## Generate candidates from an inventory
+
+`generate` reads explicit repositories, contexts, audiences and one provider;
+it does not read policies or contracts or infer approval. It emits a raw identity
+array that can be saved and passed directly to `check`. Expansion follows
+repository/context/audience source order and deduplicates full tuples, retaining
+the first occurrence. The cap is 10,000 expanded rows before deduplication.
+
+```text
+ghostid generate --inventory testdata/inventories/six-contexts.json
+```
+
+The six explicit legacy contexts cover production `main`, `feature/demo`, tag
+`v1`, environment `production`, a pull request, and experimental `main`. With
+one generated file and the existing production-main contract:
+
+| Policy | Checked | Approved access | Violations | Not admitted | Indeterminate | Exit |
+|---|---|---|---|---|---|---|
+| exact production main | 6 | 1 | 0 | 5 | 0 | 0 |
+| organization main wildcard | 6 | 1 | 1 | 4 | 0 | 1 |
+| organization main with experimental Deny | 6 | 1 | 0 | 5 | 0 | 0 |
+
+Experimental candidate `/5` supplies the broad-policy violation and retains the
+explicit denial evidence after the correction. Generated arrays do not change
+check's `supplied_candidates` scope or its conservative Unicode boundary.
+
+See [docs/inventories.md](docs/inventories.md) for exact input/format rules,
+literal examples, and copyable PowerShell and macOS/Linux demonstrations.
+PowerShell examples explicitly decode and save UTF-8 after successful generation
+so UTF-16 redirection or a failed generation cannot become check input.
+
 ## Exit codes
 
-| Code | `eval` | `check` |
-|---|---|---|
-| 0 | Supported evaluation completed, including explicit denial or no matching Allow | No violations among supplied candidates; all rows supported |
-| 1 | – | At least one definite violation; all rows supported |
-| 2 | Policy or wildcard context indeterminate | At least one indeterminate row; known violations retained |
-| 3 | Input, usage or execution error | Input, usage or execution error; no partial input-analysis report |
+| Code | `eval` | `check` | `generate` |
+|---|---|---|---|
+| 0 | Supported evaluation completed, including explicit denial or no matching Allow | No violations among supplied candidates; all rows supported | Generation completed or help displayed |
+| 1 | – | At least one definite violation; all rows supported | – |
+| 2 | Policy or wildcard context indeterminate | At least one indeterminate row; known violations retained | – |
+| 3 | Input, usage or execution error | Input, usage or execution error; no partial input-analysis report | Usage, inventory, cap, file or output error |
 
 Results always go to stdout as JSON. Diagnostics always go to stderr.
 

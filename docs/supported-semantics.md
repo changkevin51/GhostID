@@ -1,4 +1,4 @@
-# Supported semantics (Blocks 1–5)
+# Supported semantics (Blocks 1–6)
 
 `ghostid eval` answers one narrow question:
 
@@ -12,6 +12,10 @@ candidate and an exact upper-bound approval contract for one declared role.
 The policy subset and `eval` behavior below are unchanged. Contract/candidate
 schemas, role binding, check reporting and its distinct exit codes are defined
 in [contracts.md](contracts.md).
+
+Block 6 adds offline candidate construction from an explicit inventory, described
+in [inventories.md](inventories.md). It does not expand this policy subset or
+change evaluator/check semantics, scopes, evidence or exit codes.
 
 ## Supported policy shape
 
@@ -408,7 +412,7 @@ definitive metadata. Matcher, normalization and Unicode boundaries are unchanged
   all identities the policy admits. Matching one identity against `StringLike`
   does not enumerate everything the pattern admits.
 
-## GitHub subject formats (not interpreted)
+## GitHub subject formats (not interpreted by matching)
 
 GitHub documents several `sub` formats, including:
 
@@ -421,9 +425,10 @@ GitHub documents several `sub` formats, including:
   `repo:OWNER@OWNER-ID/REPO@REPO-ID:ref:refs/heads/BRANCH`;
 - customized subject claims.
 
-The fixture subjects are synthetic, name-based strings. A new live repository may
-emit a different format. GhostID compares strings and draws no conclusions from
-their structure.
+Fixture subjects are synthetic examples in their declared formats. A live
+repository may use a different mode or custom template. The generator constructs
+declared formats; policy and contract comparison still treat subjects as opaque
+strings and draw no reachability conclusions from their structure.
 
 ## References
 

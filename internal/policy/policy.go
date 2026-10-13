@@ -231,7 +231,7 @@ func (c *checker) federated(v any, at string, st *Statement) error {
 	if err != nil || !ok {
 		return err
 	}
-	if !isGitHubProvider(f.Text) {
+	if !IsGitHubProvider(f.Text) {
 		c.unsupported(f.Pointer, "Federated %q is not a GitHub Actions OIDC provider ARN", f.Text)
 	}
 	st.Provider, st.ProviderPointer = f.Text, f.Pointer
@@ -339,8 +339,8 @@ func (c *checker) value(op string, v any, at string) (Value, bool, error) {
 	return Value{}, false, nil
 }
 
-// isGitHubProvider reports whether s is arn:<partition>:iam::<account>:oidc-provider/token.actions.githubusercontent.com.
-func isGitHubProvider(s string) bool {
+// IsGitHubProvider reports whether s is arn:<partition>:iam::<account>:oidc-provider/token.actions.githubusercontent.com.
+func IsGitHubProvider(s string) bool {
 	p := strings.Split(s, ":")
 	return len(p) == 6 && p[0] == "arn" && p[1] != "" && p[2] == "iam" && p[3] == "" &&
 		len(p[4]) == 12 && strings.Trim(p[4], "0123456789") == "" && p[5] == githubProvider

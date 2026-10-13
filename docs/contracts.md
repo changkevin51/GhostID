@@ -13,6 +13,11 @@ identity rejected by an explicit Deny or by no matching Allow is `not_admitted`,
 and is not a violation. The existing `eval` command and its result schema and
 exit codes are unchanged.
 
+Block 6's [inventory generator](inventories.md) can construct this command's
+raw candidate array. Check still retains every supplied row, uses
+`supplied_candidates`, and makes no exhaustive/global safety claim. Generating
+candidates does not approve them or require new check flags.
+
 ## Contract input
 
 ```json

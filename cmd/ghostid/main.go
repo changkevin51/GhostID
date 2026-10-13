@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/changkevin51/ghostid/internal/check"
+	"github.com/changkevin51/ghostid/internal/generate"
 	"github.com/changkevin51/ghostid/internal/policy"
 )
 
@@ -34,24 +35,32 @@ Exit codes: 0 no violations among supplied candidates, 1 violations found,
 2 indeterminate (known violations retained), 3 input or execution error.
 `
 
+const generateUsage = `usage: ghostid generate --inventory <path>
+
+Generates a finite identity array from an explicit offline GitHub context inventory.
+Exit codes: 0 generation completed or help displayed, 3 input or execution error.
+`
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage+"\n"+checkUsage)
+		fmt.Fprint(stderr, usage+"\n"+checkUsage+"\n"+generateUsage)
 		return exitError
 	}
 	switch args[0] {
+	case "generate":
+		return runGenerate(args[1:], stdout, stderr)
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
 	case "eval":
 	case "-h", "-help", "--help", "help":
-		fmt.Fprint(stderr, usage+"\n"+checkUsage)
+		fmt.Fprint(stderr, usage+"\n"+checkUsage+"\n"+generateUsage)
 		return exitOK
 	default:
-		fmt.Fprintf(stderr, "ghostid: unknown command %q\n%s", args[0], usage+"\n"+checkUsage)
+		fmt.Fprintf(stderr, "ghostid: unknown command %q\n%s", args[0], usage+"\n"+checkUsage+"\n"+generateUsage)
 		return exitError
 	}
 
@@ -141,6 +150,37 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	default:
 		return exitOK
 	}
+}
+
+func runGenerate(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("generate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, generateUsage) }
+	path := fs.String("inventory", "", "path to the GitHub context inventory JSON file")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitError
+	}
+	if *path == "" || fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "ghostid: generate requires --inventory and no other arguments\n%s", generateUsage)
+		return exitError
+	}
+	inv, err := load(*path, generate.ParseInventory)
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: inventory %q: %v\n", *path, err)
+		return exitError
+	}
+	rows, err := generate.Generate(inv)
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: generate: %v\n", err)
+		return exitError
+	}
+	if !writeResult(rows, stdout, stderr) {
+		return exitError
+	}
+	return exitOK
 }
 
 func writeResult(res any, stdout, stderr io.Writer) bool {
