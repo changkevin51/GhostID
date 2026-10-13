@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -61,17 +62,32 @@ func fixture(dir, name string) string {
 
 // output mirrors the documented stdout schema independently of the
 // implementation's types.
+type alternativeOutput struct {
+	Pointer string `json:"pointer"`
+	Match   bool   `json:"match"`
+}
+
+type checkOutput struct {
+	Field        string              `json:"field"`
+	Operator     string              `json:"operator"`
+	Pointer      string              `json:"pointer"`
+	Match        bool                `json:"match"`
+	Alternatives []alternativeOutput `json:"alternatives"`
+}
+
+type statementOutput struct {
+	Statement string        `json:"statement"`
+	Match     bool          `json:"match"`
+	Checks    []checkOutput `json:"checks"`
+}
+
 type output struct {
-	Decision  string `json:"decision"`
-	Scope     string `json:"scope"`
-	Statement string `json:"statement"`
-	Reason    string `json:"reason"`
-	Checks    []struct {
-		Field    string `json:"field"`
-		Operator string `json:"operator"`
-		Pointer  string `json:"pointer"`
-		Match    bool   `json:"match"`
-	} `json:"checks"`
+	Decision    string            `json:"decision"`
+	Scope       string            `json:"scope"`
+	Statement   string            `json:"statement"`
+	Reason      string            `json:"reason"`
+	Checks      []checkOutput     `json:"checks"`
+	Statements  []statementOutput `json:"statements"`
 	Unsupported []struct {
 		Pointer string `json:"pointer"`
 		Reason  string `json:"reason"`
@@ -139,7 +155,7 @@ func TestSupportedEvaluations(t *testing.T) {
 				t.Fatalf("exit = %d, stderr = %q", code, stderr)
 			}
 			o := parseOutput(t, stdout)
-			if o.Decision != tt.decision || o.Statement != stmt || o.Unsupported != nil {
+			if o.Decision != tt.decision || o.Statement != stmt || o.Statements != nil || o.Unsupported != nil {
 				t.Errorf("decision/statement/unsupported = %q/%q/%v", o.Decision, o.Statement, o.Unsupported)
 			}
 			var pointers, operators, fields, mismatch []string
@@ -160,6 +176,9 @@ func TestSupportedEvaluations(t *testing.T) {
 			}
 			if err := json.Unmarshal([]byte(stdout), &wire); err != nil {
 				t.Fatal(err)
+			}
+			if len(wire.Checks) == 0 {
+				t.Fatal("missing checks")
 			}
 			if _, exists := wire.Checks[0]["operator"]; exists {
 				t.Error("providerArn check must omit operator")
@@ -187,7 +206,7 @@ func TestIndeterminateExitCode(t *testing.T) {
 			for _, u := range o.Unsupported {
 				pointers = append(pointers, u.Pointer)
 			}
-			if o.Decision != "indeterminate" || o.Statement != stmt || o.Checks != nil || !slices.Equal(pointers, tt.pointers) {
+			if o.Decision != "indeterminate" || o.Statement != stmt || o.Checks != nil || o.Statements != nil || !slices.Equal(pointers, tt.pointers) {
 				t.Errorf("decision = %q, checks = %v, unsupported pointers = %q", o.Decision, o.Checks, pointers)
 			}
 		})
@@ -200,6 +219,8 @@ func TestErrors(t *testing.T) {
 		args []string
 	}{
 		{"malformed policy", []string{"eval", "--policy", malformedPolicy, "--identity", prodIdentity}},
+		{"malformed later value", []string{"eval", "--policy", fixture("policies", "matching-plus-invalid-value.json"), "--identity", prodIdentity}},
+		{"malformed later statement", []string{"eval", "--policy", fixture("policies", "matching-plus-invalid-statement.json"), "--identity", prodIdentity}},
 		{"identity missing sub", []string{"eval", "--policy", prodPolicy, "--identity", noSubIdentity}},
 		{"error wins over indeterminate", []string{"eval", "--policy", stringNotLikePolicy, "--identity", noSubIdentity}},
 		{"identity flag missing", []string{"eval", "--policy", prodPolicy}},
@@ -232,5 +253,82 @@ func TestRepeatedRunsIdentical(t *testing.T) {
 	second, secondErr, secondCode := ghostid(t, "eval", "--policy", stringLikePolicy, "--identity", expIdentity)
 	if firstCode != 0 || secondCode != 0 || firstErr != "" || secondErr != "" || first == "" || first != second {
 		t.Errorf("outputs differ:\n%s\n%s", first, second)
+	}
+}
+
+func expectedChecks(base string, provider, aud, sub bool) []checkOutput {
+	return []checkOutput{
+		{Field: "providerArn", Pointer: base + "/Principal/Federated", Match: provider},
+		{Field: "aud", Operator: "StringEquals", Pointer: base + "/Condition/StringEquals/token.actions.githubusercontent.com:aud", Match: aud},
+		{Field: "sub", Operator: "StringEquals", Pointer: base + "/Condition/StringEquals/token.actions.githubusercontent.com:sub", Match: sub},
+	}
+}
+
+func TestBlock3Evaluations(t *testing.T) {
+	const subAt = se + "token.actions.githubusercontent.com:sub"
+	first, later, none := expectedChecks(stmt, true, true, true), expectedChecks(stmt, true, true, true), expectedChecks(stmt, true, true, false)
+	first[2].Alternatives = []alternativeOutput{{subAt + "/0", true}, {subAt + "/1", false}}
+	later[2].Alternatives = []alternativeOutput{{subAt + "/0", false}, {subAt + "/1", true}}
+	none[2].Alternatives = []alternativeOutput{{subAt + "/0", false}, {subAt + "/1", false}}
+	normalized := []checkOutput{
+		{Field: "providerArn", Pointer: "/Statement/Principal/Federated/0", Match: true},
+		{Field: "aud", Operator: "StringEquals", Pointer: "/Statement/Condition/StringEquals/token.actions.githubusercontent.com:aud", Match: true, Alternatives: []alternativeOutput{{"/Statement/Condition/StringEquals/token.actions.githubusercontent.com:aud/0", true}}},
+		{Field: "sub", Operator: "StringEquals", Pointer: "/Statement/Condition/StringEquals/token.actions.githubusercontent.com:sub", Match: true, Alternatives: []alternativeOutput{{"/Statement/Condition/StringEquals/token.actions.githubusercontent.com:sub/0", true}}},
+	}
+	tests := []struct {
+		name, policy, identity, decision, statement string
+		checks                                      []checkOutput
+		groups                                      []statementOutput
+		issues                                      []string
+	}{
+		{"first value", "prod-main-release.json", "prod-main.json", "matches_trust", stmt, first, nil, nil},
+		{"later value", "prod-main-release.json", "prod-release.json", "matches_trust", stmt, later, nil, nil},
+		{"no value", "prod-main-release.json", "prod-feature.json", "does_not_match_trust", stmt, none, nil, nil},
+		{"later statement", "prod-or-experimental.json", "experimental-main.json", "matches_trust", "", nil, []statementOutput{{"/Statement/0", false, expectedChecks("/Statement/0", true, true, false)}, {"/Statement/1", true, expectedChecks("/Statement/1", true, true, true)}}, nil},
+		{"first statement", "prod-or-experimental.json", "prod-main.json", "matches_trust", "", nil, []statementOutput{{"/Statement/0", true, expectedChecks("/Statement/0", true, true, true)}, {"/Statement/1", false, expectedChecks("/Statement/1", true, true, false)}}, nil},
+		{"cross-statement mixture", "cross-statement-audiences.json", "experimental-main.json", "does_not_match_trust", "", nil, []statementOutput{{"/Statement/0", false, expectedChecks("/Statement/0", true, true, false)}, {"/Statement/1", false, expectedChecks("/Statement/1", true, false, true)}}, nil},
+		{"deny later", "allow-plus-deny.json", "prod-main.json", "indeterminate", "", nil, nil, []string{"/Statement/1/Effect"}},
+		{"unsupported later", "allow-plus-unsupported.json", "prod-main.json", "indeterminate", "", nil, nil, []string{"/Statement/1/Condition/StringNotLike"}},
+		{"normalized single", "normalized-single.json", "prod-main.json", "matches_trust", "/Statement", normalized, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := []string{"eval", "--policy", fixture("policies", tt.policy), "--identity", fixture("identities", tt.identity)}
+			stdout, stderr, code := ghostid(t, args...)
+			wantCode := 0
+			if tt.decision == "indeterminate" {
+				wantCode = 2
+			}
+			if code != wantCode || stderr != "" {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			o := parseOutput(t, stdout)
+			if o.Decision != tt.decision || o.Statement != tt.statement || !reflect.DeepEqual(o.Checks, tt.checks) || !reflect.DeepEqual(o.Statements, tt.groups) {
+				t.Errorf("output = %+v, want %s, checks %+v, groups %+v", o, tt.decision, tt.checks, tt.groups)
+			}
+			var issues []string
+			for _, issue := range o.Unsupported {
+				issues = append(issues, issue.Pointer)
+				if issue.Reason == "" {
+					t.Error("missing issue reason")
+				}
+			}
+			if !slices.Equal(issues, tt.issues) {
+				t.Errorf("issues = %q, want %q", issues, tt.issues)
+			}
+			var wire map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(stdout), &wire); err != nil {
+				t.Fatal(err)
+			}
+			for field, want := range map[string]bool{"statement": tt.statement != "", "checks": tt.checks != nil, "statements": tt.groups != nil, "unsupported": tt.issues != nil} {
+				if _, present := wire[field]; present != want {
+					t.Errorf("field %s present = %v, want %v", field, present, want)
+				}
+			}
+			second, secondErr, secondCode := ghostid(t, args...)
+			if second != stdout || secondErr != "" || secondCode != wantCode {
+				t.Error("repeated output changed")
+			}
+		})
 	}
 }

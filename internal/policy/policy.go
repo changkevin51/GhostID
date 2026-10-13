@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -20,21 +21,31 @@ const (
 
 var claimFields = map[string]string{keyAud: "aud", keySub: "sub"}
 
-// Clause is one scalar condition on a supplied aud or sub claim.
+type Value struct {
+	Text    string
+	Pointer string
+}
+
+// Clause holds alternative policy values for one scalar aud or sub claim.
 type Clause struct {
 	Field    string
 	Operator string
-	Value    string
 	Pointer  string
+	Values   []Value
+	Array    bool
 }
 
-// Policy is a trust policy reduced to the supported subset. Provider and
-// Clauses are meaningful only when Unsupported is empty. Clauses are sorted
-// by field, then operator.
+type Statement struct {
+	Pointer         string
+	Provider        string
+	ProviderPointer string
+	Clauses         []Clause
+}
+
+// Policy retains source statement/value order. Statements are meaningful only
+// when Unsupported is empty; each statement's clauses are sorted by field/operator.
 type Policy struct {
-	Statement   string
-	Provider    string
-	Clauses     []Clause
+	Statements  []Statement
 	Unsupported []Issue
 }
 
@@ -50,14 +61,16 @@ func ParsePolicy(data []byte) (Policy, error) {
 	if !ok {
 		return Policy{}, typeErr("", "object", v)
 	}
-	c := checker{seen: make(map[string]bool)}
+	var c checker
 	if err := c.root(m); err != nil {
 		return Policy{}, err
 	}
 	sortIssues(c.p.Unsupported)
-	slices.SortFunc(c.p.Clauses, func(a, b Clause) int {
-		return cmp.Or(strings.Compare(a.Field, b.Field), strings.Compare(a.Operator, b.Operator))
-	})
+	for _, st := range c.p.Statements {
+		slices.SortFunc(st.Clauses, func(a, b Clause) int {
+			return cmp.Or(strings.Compare(a.Field, b.Field), strings.Compare(a.Operator, b.Operator))
+		})
+	}
 	return c.p, nil
 }
 
@@ -67,10 +80,7 @@ func sortIssues(issues []Issue) {
 	})
 }
 
-type checker struct {
-	p    Policy
-	seen map[string]bool
-}
+type checker struct{ p Policy }
 
 func (c *checker) unsupported(at, format string, args ...any) {
 	c.p.Unsupported = append(c.p.Unsupported, Issue{at, fmt.Sprintf(format, args...)})
@@ -111,26 +121,29 @@ func (c *checker) root(m map[string]any) error {
 func (c *checker) statements(v any) error {
 	switch s := v.(type) {
 	case map[string]any:
-		c.unsupported("/Statement", "single-object Statement form is not supported; use an array with one statement")
+		return c.statement(s, "/Statement")
 	case []any:
-		if len(s) != 1 {
-			c.unsupported("/Statement", "Statement must contain exactly one statement (found %d)", len(s))
-			return nil
+		if len(s) == 0 {
+			c.unsupported("/Statement", "Statement must contain at least one statement")
 		}
-		m, ok := s[0].(map[string]any)
-		if !ok {
-			return typeErr("/Statement/0", "object", s[0])
+		for i, item := range s {
+			at := ptr("/Statement", strconv.Itoa(i))
+			m, ok := item.(map[string]any)
+			if !ok {
+				return typeErr(at, "object", item)
+			}
+			if err := c.statement(m, at); err != nil {
+				return err
+			}
 		}
-		c.p.Statement = "/Statement/0"
-		return c.statement(m)
 	default:
 		return typeErr("/Statement", "array or object", v)
 	}
 	return nil
 }
 
-func (c *checker) statement(m map[string]any) error {
-	base := c.p.Statement
+func (c *checker) statement(m map[string]any, base string) error {
+	st := Statement{Pointer: base}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		v, at := m[k], ptr(base, k)
 		var err error
@@ -147,11 +160,11 @@ func (c *checker) statement(m map[string]any) error {
 				c.unsupported(at, "Effect %q is not supported; only \"Allow\"", s)
 			}
 		case "Principal":
-			err = c.principal(v, at)
+			err = c.principal(v, at, &st)
 		case "Action":
 			err = c.action(v, at)
 		case "Condition":
-			err = c.condition(v, at)
+			err = c.condition(v, at, &st)
 		default:
 			c.unsupported(at, "statement element %q is not supported", k)
 		}
@@ -160,10 +173,11 @@ func (c *checker) statement(m map[string]any) error {
 		}
 	}
 	c.missing(m, base, "Effect", "Principal", "Action", "Condition")
+	c.p.Statements = append(c.p.Statements, st)
 	return nil
 }
 
-func (c *checker) principal(v any, at string) error {
+func (c *checker) principal(v any, at string, st *Statement) error {
 	switch p := v.(type) {
 	case string:
 		c.unsupported(at, "Principal string form %q is not supported", p)
@@ -173,7 +187,7 @@ func (c *checker) principal(v any, at string) error {
 				c.unsupported(ptr(at, k), "principal type %q is not supported", k)
 				continue
 			}
-			if err := c.federated(p[k], ptr(at, k)); err != nil {
+			if err := c.federated(p[k], ptr(at, k), st); err != nil {
 				return err
 			}
 		}
@@ -184,58 +198,74 @@ func (c *checker) principal(v any, at string) error {
 	return nil
 }
 
-func (c *checker) federated(v any, at string) error {
-	switch f := v.(type) {
+// singleString normalizes only scalar and singleton string-array forms.
+func (c *checker) singleString(v any, at string) (Value, bool, error) {
+	switch s := v.(type) {
 	case string:
-		if !isGitHubProvider(f) {
-			c.unsupported(at, "Federated %q is not a GitHub Actions OIDC provider ARN", f)
-		}
-		c.p.Provider = f
+		return Value{Text: s, Pointer: at}, true, nil
 	case []any:
-		c.unsupported(at, "array form is not supported; a single string is required")
+		if len(s) != 1 {
+			c.unsupported(at, "array must contain exactly one string (found %d)", len(s))
+			return Value{}, false, nil
+		}
+		itemAt := ptr(at, "0")
+		text, ok := s[0].(string)
+		if !ok {
+			return Value{}, false, typeErr(itemAt, "string", s[0])
+		}
+		return Value{Text: text, Pointer: itemAt}, true, nil
 	default:
-		return typeErr(at, "string or array", v)
+		return Value{}, false, typeErr(at, "string or array", v)
 	}
+}
+
+func (c *checker) federated(v any, at string, st *Statement) error {
+	f, ok, err := c.singleString(v, at)
+	if err != nil || !ok {
+		return err
+	}
+	if !isGitHubProvider(f.Text) {
+		c.unsupported(f.Pointer, "Federated %q is not a GitHub Actions OIDC provider ARN", f.Text)
+	}
+	st.Provider, st.ProviderPointer = f.Text, f.Pointer
 	return nil
 }
 
 func (c *checker) action(v any, at string) error {
-	switch a := v.(type) {
-	case string:
-		if a != assumeAction {
-			c.unsupported(at, "Action %q is not supported; only %q", a, assumeAction)
-		}
-	case []any:
-		c.unsupported(at, "array form is not supported; a single string is required")
-	default:
-		return typeErr(at, "string or array", v)
+	a, ok, err := c.singleString(v, at)
+	if err != nil || !ok {
+		return err
+	}
+	if a.Text != assumeAction {
+		c.unsupported(a.Pointer, "Action %q is not supported; only %q", a.Text, assumeAction)
 	}
 	return nil
 }
 
-func (c *checker) condition(v any, at string) error {
+func (c *checker) condition(v any, at string, st *Statement) error {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return typeErr(at, "object", v)
 	}
+	seen := make(map[string]bool)
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if k != opEquals && k != opLike {
 			c.unsupported(ptr(at, k), "condition operator %q is not supported", k)
 			continue
 		}
-		if err := c.operator(k, m[k], ptr(at, k)); err != nil {
+		if err := c.operator(k, m[k], ptr(at, k), st, seen); err != nil {
 			return err
 		}
 	}
 	for _, k := range []string{keyAud, keySub} {
-		if !c.seen[claimFields[k]] {
+		if !seen[claimFields[k]] {
 			c.unsupported(at, "required condition key %q is missing", k)
 		}
 	}
 	return nil
 }
 
-func (c *checker) operator(op string, v any, at string) error {
+func (c *checker) operator(op string, v any, at string, st *Statement, seen map[string]bool) error {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return typeErr(at, "object", v)
@@ -249,15 +279,42 @@ func (c *checker) operator(op string, v any, at string) error {
 			c.unsupported(ptr(at, k), "condition key %q is not supported", k)
 			continue
 		}
-		c.seen[field] = true
-		if err := c.value(op, field, m[k], ptr(at, k)); err != nil {
+		seen[field] = true
+		clauseAt := ptr(at, k)
+		values, array, err := c.values(op, m[k], clauseAt)
+		if err != nil {
 			return err
 		}
+		st.Clauses = append(st.Clauses, Clause{Field: field, Operator: op, Pointer: clauseAt, Values: values, Array: array})
 	}
 	return nil
 }
 
-func (c *checker) value(op, field string, v any, at string) error {
+func (c *checker) values(op string, v any, at string) ([]Value, bool, error) {
+	if items, ok := v.([]any); ok {
+		if len(items) == 0 {
+			c.unsupported(at, "condition value array must contain at least one string")
+		}
+		var values []Value
+		for i, item := range items {
+			value, supported, err := c.value(op, item, ptr(at, strconv.Itoa(i)))
+			if err != nil {
+				return nil, true, err
+			}
+			if supported {
+				values = append(values, value)
+			}
+		}
+		return values, true, nil
+	}
+	value, supported, err := c.value(op, v, at)
+	if err != nil || !supported {
+		return nil, false, err
+	}
+	return []Value{value}, false, nil
+}
+
+func (c *checker) value(op string, v any, at string) (Value, bool, error) {
 	switch s := v.(type) {
 	case string:
 		if strings.Contains(s, "${") {
@@ -265,14 +322,14 @@ func (c *checker) value(op, field string, v any, at string) error {
 		} else if op == opLike && hasWildcard(s) && !isASCII(s) {
 			c.unsupported(at, "StringLike wildcard matching requires an ASCII pattern")
 		} else {
-			c.p.Clauses = append(c.p.Clauses, Clause{Field: field, Operator: op, Value: s, Pointer: at})
+			return Value{Text: s, Pointer: at}, true, nil
 		}
-	case []any, json.Number, bool:
+	case json.Number, bool:
 		c.unsupported(at, "%s value is not supported; a single string is required", kind(v))
 	default:
-		return typeErr(at, "string", v)
+		return Value{}, false, typeErr(at, "string", v)
 	}
-	return nil
+	return Value{}, false, nil
 }
 
 // isGitHubProvider reports whether s is arn:<partition>:iam::<account>:oidc-provider/token.actions.githubusercontent.com.

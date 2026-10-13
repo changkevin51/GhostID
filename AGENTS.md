@@ -10,6 +10,8 @@
 ## Conventions
 - Standard library only. No network calls, credentials, or SDKs.
 - Policy logic lives in `internal/policy`. `cmd/ghostid` only handles arguments, files, output and exit codes.
+- Combine condition alternatives with OR, clauses within a statement with AND, and Allow statements with OR. Claim coverage is local to each statement.
+- Preserve source array order and pointer indices in evidence. Validate all recognized statements and alternatives before making a supported decision.
 - The supported subset and classification rules are defined in `docs/supported-semantics.md`. Keep code, tests and that doc consistent.
 - Tests use independently written expected values (decisions, mismatched fields, pointer lists). Never derive expected values from the implementation's output, and don't assert on reason wording.
 - Exit codes: 0 supported evaluation, 2 indeterminate, 3 error. Stdout carries only the JSON result.

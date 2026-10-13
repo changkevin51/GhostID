@@ -4,11 +4,14 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 2.** The current command takes one trust policy and one supplied
+**Status: Block 3.** The current command takes one trust policy and one supplied
 identity context, and reports whether that context matches a narrowly supported
 trust-policy subset, including combined `StringEquals` and `StringLike` clauses
-on GitHub `aud` and `sub`. Authorization contracts, identity generation and AWS
-verification are planned for later blocks and are not implemented.
+on GitHub `aud` and `sub`, alternative condition values, and multiple Allow
+statements. Statement objects and singleton Action/Federated arrays are also
+supported. Deny remains indeterminate. Authorization contracts, identity
+generation and AWS verification are planned for later blocks and are not
+implemented.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -95,6 +98,58 @@ its operator. If a claim appears under both operators, both clauses must match.
 or more characters and `?` matches one. Wildcard patterns and their supplied
 values must be ASCII. Literal Unicode without wildcards compares exactly;
 non-ASCII wildcard cases are `indeterminate` with no checks.
+
+## Alternatives and multiple statements
+
+Values inside one condition array are alternatives (OR). Distinct condition
+clauses combine with AND. Allow statements combine with OR, with each statement
+checking its own provider, audience, and subject.
+
+```sh
+# One allowed subject rejects release: does_not_match_trust, exit 0
+./bin/ghostid eval --policy testdata/policies/prod-main.json --identity testdata/identities/prod-release.json; echo $?
+
+# A later value alternative admits release: matches_trust, exit 0
+./bin/ghostid eval --policy testdata/policies/prod-main-release.json --identity testdata/identities/prod-release.json; echo $?
+
+# A later Allow statement admits experimental: matches_trust, exit 0
+./bin/ghostid eval --policy testdata/policies/prod-or-experimental.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Mixing the audience from one statement with the subject from another fails
+./bin/ghostid eval --policy testdata/policies/cross-statement-audiences.json --identity testdata/identities/experimental-main.json; echo $?
+
+# A matching Allow plus a Deny or unsupported statement: indeterminate, exit 2
+./bin/ghostid eval --policy testdata/policies/allow-plus-deny.json --identity testdata/identities/prod-main.json; echo $?
+./bin/ghostid eval --policy testdata/policies/allow-plus-unsupported.json --identity testdata/identities/prod-main.json; echo $?
+```
+
+The release example's subject check reports the aggregate OR outcome and both
+original alternative indices:
+
+```json
+{
+  "field": "sub",
+  "operator": "StringEquals",
+  "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub",
+  "match": true,
+  "alternatives": [
+    { "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub/0", "match": false },
+    { "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub/1", "match": true }
+  ]
+}
+```
+
+One statement retains the flat `statement` and `checks` fields. Multiple
+statements instead use `statements`, with a `statement` pointer, `match`, and
+complete `checks` for each group. The experimental example reports Statement 0
+as false and Statement 1 as true; the top-level decision is `matches_trust`.
+All groups and alternatives appear in source order, including failed and
+duplicate alternatives. Scalar checks omit `alternatives`.
+
+The entire policy and every recognized wildcard alternative must be supported
+before a decision is made. A matching alternative or statement cannot hide a
+variable, malformed item, Deny, or non-ASCII wildcard case elsewhere.
+Indeterminate results omit both `checks` and grouped `statements`.
 
 ## Exit codes
 

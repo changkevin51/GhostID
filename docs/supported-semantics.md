@@ -1,4 +1,4 @@
-# Supported semantics (Blocks 1–2)
+# Supported semantics (Blocks 1–3)
 
 `ghostid eval` answers one narrow question:
 
@@ -32,19 +32,32 @@ Anything outside the subset is reported as `indeterminate`. It is never guessed.
 ```
 
 - `Version` is exactly `"2012-10-17"`.
-- `Statement` is an array with exactly one statement object.
+- `Statement` is one statement object or a nonempty array of statement objects.
+  Every statement must independently meet the restrictions below. Object form
+  retains `/Statement`; array items retain `/Statement/0`, `/Statement/1`, etc.
 - `Sid` is optional. If present it must be a string, and it does not affect the decision.
 - `Effect` is exactly `"Allow"`.
 - `Principal` is an object whose only key is `Federated`. The value is one string of
   the form `arn:<partition>:iam::<12-digit account>:oidc-provider/token.actions.githubusercontent.com`.
-- `Action` is exactly the string `"sts:AssumeRoleWithWebIdentity"`.
+  A singleton array containing that string is also supported, with value pointer
+  `<statement>/Principal/Federated/0`.
+- `Action` is exactly the string `"sts:AssumeRoleWithWebIdentity"`, or a singleton
+  array containing it. The array item's actual value pointer ends in `/Action/0`.
 - `Condition` contains `StringEquals`, `StringLike`, or both. Each present
   operator is a nonempty object containing only the exact keys
   `token.actions.githubusercontent.com:aud` and
-  `token.actions.githubusercontent.com:sub`, each with one string value and no
-  `${`. Across the operators, each claim must appear at least once. Claims can
-  be split between operators or repeated under both; repeated clauses all apply.
+  `token.actions.githubusercontent.com:sub`, each with a scalar string or a
+  nonempty flat array of strings, without `${`. Across the operators within
+  each statement, each claim must appear at least once. Claims can be split
+  between operators or repeated under both; repeated clauses all apply.
 - No other policy or statement elements are present.
+
+These equivalent representations follow the
+[IAM policy grammar](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html)
+and [Statement element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_statement.html).
+Condition strings may be empty; condition arrays may not. Duplicate alternative
+values are retained with their original indices. `Sid` remains optional and
+ignored for matching; GhostID does not check its uniqueness or policy deployability.
 
 For example, this condition supports an exact audience and an organization-wide
 subject on `main`:
@@ -62,15 +75,14 @@ subject on `main`:
 
 ## Matching rules
 
-When the policy and supplied wildcard values are fully supported, the provider
-and every condition clause are compared:
+When the policy and supplied wildcard values are fully supported, each
+statement's provider and condition clauses are compared:
 
 | Identity field | Policy location | Comparison |
 |---|---|---|
-| `providerArn` | `/Statement/0/Principal/Federated` | exact equality |
-| `aud` | `/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:aud` | exact, case-sensitive |
-| `sub` | `/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub` | exact, case-sensitive |
-| `aud` / `sub` | the corresponding `/Statement/0/Condition/StringLike/<key>` | case-sensitive, whole-string wildcard matching |
+| `providerArn` | `<statement>/Principal/Federated`, or its singleton `/0` item | exact equality |
+| `aud` / `sub`, `StringEquals` | `<statement>/Condition/StringEquals/<key>`; array items append their indices | exact, case-sensitive |
+| `aud` / `sub`, `StringLike` | `<statement>/Condition/StringLike/<key>`; array items append their indices | case-sensitive, whole-string wildcard matching |
 
 - `StringEquals` compares exactly, including literal `*` and `?`.
 - `StringLike` uses `*` for zero or more characters and `?` for one character,
@@ -78,7 +90,8 @@ and every condition clause are compared:
   act as separators. Every other character is literal, including `.`, brackets,
   backslashes, whitespace and control characters. This follows
   [AWS string condition operators](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html).
-- Every operator and key is combined with AND, including two clauses for the
+- Alternative values within one positive condition clause combine with OR.
+  Every operator and key is combined with AND, including two clauses for the
   same claim, as described by
   [AWS condition logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-logic-multiple-context-keys-or-values.html).
 - There is no wildcard escape syntax in the supported subset. Backslash is
@@ -89,19 +102,41 @@ and every condition clause are compared:
   workflow are never extracted from it.
 - Values are not trimmed, percent-decoded or normalized.
 
-The result is `matches_trust` only if the provider and every clause match.
+Each statement requires its own provider and every clause to match. Fully
+supported Allow statements combine with OR:
+
+```text
+clause match    = any alternative matches the one supplied claim
+statement match = provider matches AND every clause matches
+policy match    = any Allow statement matches
+```
+
+The result is `matches_trust` when any statement matches, and
+`does_not_match_trust` when none matches. Every alternative and statement is
+evaluated for complete supported evidence. An audience, subject, or provider
+match from one statement cannot satisfy a requirement in another statement.
+Policy value arrays are alternatives for scalar request claims; multivalued
+request contexts and set operators remain unsupported.
+
+**Deny is not evaluated.** Any Deny statement makes the overall result
+indeterminate, even if an Allow matches or the Deny's conditions would not
+match. AWS gives applicable explicit denies precedence, as explained in
+[explicit and implicit denies](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_AccessPolicyLanguage_Interplay.html).
+That evaluation is outside Block 3's supported subset.
 
 ### Unicode boundary
 
-`StringEquals` and `StringLike` patterns without `*` or `?` compare exactly,
-including accepted non-ASCII text. Wildcard matching is evaluated only when
-both the pattern and its supplied claim are ASCII:
+`StringEquals` and individual `StringLike` alternatives without `*` or `?`
+compare exactly, including accepted non-ASCII text. Wildcard matching is
+evaluated only when both the pattern and its supplied claim are ASCII:
 
-- A non-ASCII wildcard pattern is unsupported during policy parsing.
+- A non-ASCII wildcard pattern is unsupported during policy parsing at its
+  scalar or array-item pointer.
 - A non-ASCII supplied value for an ASCII wildcard pattern is unsupported during
-  evaluation, at that clause's pointer. The result is `indeterminate`, with
-  `unsupported` evidence and no `checks`, even if the provider or another clause
-  would fail.
+  evaluation, at each recognized wildcard alternative's pointer. The result is
+  `indeterminate`, with `unsupported` evidence and no flat or grouped checks,
+  even if another literal alternative or statement would match, or the provider
+  or another clause would fail. This boundary applies to both `aud` and `sub`.
 
 This is an implementation limit. AWS describes `?` as matching one character,
 but the cited documentation does not establish byte, code point or grapheme
@@ -129,44 +164,52 @@ GhostID simply does not evaluate.
 | document | object | – | non-object; malformed JSON, duplicate keys, trailing data |
 | top-level keys | `Version`, `Statement` | any other key, including `Id` | – |
 | `Version` | `"2012-10-17"` | other string; missing | non-string |
-| `Statement` | array with exactly one object | single object; array with ≠1 items; missing | other types; one-item array whose item is not an object |
+| `Statement` | one object; nonempty array of objects | empty array; missing | other types; any non-object array item |
 | statement keys | `Sid`, `Effect`, `Principal`, `Action`, `Condition` | any other key (`Resource`, `NotAction`, `NotPrincipal`, misspellings) | – |
 | `Sid` | any string | – | non-string |
 | `Effect` | `"Allow"` | other string (`"Deny"`, `"allow"`); missing | non-string |
 | `Principal` | object with only `Federated` | any string (e.g. `"*"`); other keys (`AWS`, `Service`, …); missing; missing `Federated` | array, number, boolean, null |
-| `Federated` | string matching the GitHub OIDC provider ARN shape | other string; array | object, number, boolean, null |
-| `Action` | `"sts:AssumeRoleWithWebIdentity"` | other string; array; missing | object, number, boolean, null |
+| `Federated` | string matching the GitHub OIDC provider ARN shape; singleton array of that string | other string; empty or multi-element array | object, number, boolean, null; non-string singleton item |
+| `Action` | `"sts:AssumeRoleWithWebIdentity"`; singleton array of that string | other string; empty or multi-element array; missing | object, number, boolean, null; non-string singleton item |
 | `Condition` | object with `StringEquals`, `StringLike`, or both; `aud` and `sub` each present across them | other operators; missing; either claim absent from all supported operators | non-object |
 | `StringEquals` / `StringLike` | nonempty object with only exact `aud` / `sub` keys | empty object; other keys (including case variants) | non-object |
-| `aud` / `sub` policy value | string without `${`; wildcard `StringLike` pattern must be ASCII | string containing `${`; non-ASCII wildcard pattern; array; number; boolean | null, object |
+| `aud` / `sub` policy value | scalar string or nonempty flat string array; no `${`; wildcard `StringLike` alternatives must be ASCII | empty array; string containing `${`; non-ASCII wildcard pattern; number; boolean | null, object, nested array |
 | supplied claim for a wildcard `StringLike` clause | ASCII string | accepted non-ASCII string (evaluation-time issue) | identity input failures below |
 
 Conservative choices to be aware of:
 
 - **The whole policy is validated before any comparison.** Policy issues take
   precedence; when none exist, all context-dependent wildcard Unicode checks
-  run before comparisons. Matches and mismatches cannot hide unsupported input.
+  run across every statement and alternative before comparisons. Policy issues
+  are returned without merging context issues. Matches and mismatches cannot
+  hide unsupported input.
 - **All reachable issues are reported**, sorted by JSON pointer, then reason
   when pointers are equal.
 - **Claim coverage counts presence.** A recognized claim under either supported
-  operator counts even when its value is unsupported. A missing claim is reported
-  at `/Statement/0/Condition`, with its name in the reason. If both are missing,
+  operator counts even when its value is unsupported, including an empty array.
+  Coverage is local to each statement. A missing claim is reported at that
+  statement's Condition pointer, with its name in the reason. If both are missing,
   two issues share that pointer and are ordered by reason. An empty supported
   block is also reported at its operator pointer.
 - **Contents of unsupported constructs are not inspected.** Extra elements,
-  other operators, array values, multi-statement arrays and a single-object
-  `Statement` are each reported at their own location. A type error nested inside
-  one of them is therefore reported as indeterminate, not as an error.
+  other operators, unknown keys, and empty/multi-element Action or Federated
+  arrays are each reported at their own location. Semantic type errors nested
+  inside opaque constructs remain indeterminate; strict JSON failures anywhere
+  remain errors. Recognized condition arrays and all statement objects are
+  inspected, including statements with an unsupported Effect.
 - **Errors take precedence over indeterminate.** If an inspected element has an
   invalid type, the result is an error even when other constructs are unsupported.
-  When there are several type errors, the first one in sorted-key order is
-  reported.
+  When there are several type errors, the first encountered using sorted object
+  keys and source array order is reported. A matching item never hides a later
+  malformed item. Nested condition arrays are errors at the nested array's
+  pointer and are not flattened.
 - **Condition key names.** AWS treats key names case-insensitively, so
   `token.actions.githubusercontent.com:SUB` names the same key. GhostID supports
   only the exact lowercase spelling and reports any variant as unsupported rather
   than ignoring it.
 - **Action spelling.** Only the exact string `sts:AssumeRoleWithWebIdentity` is
-  supported. Other spellings, `sts:*` and arrays are indeterminate.
+  supported, including its singleton array form. Other spellings and `sts:*`
+  are indeterminate, at the actual scalar or singleton-item pointer.
 - **Policy variables.** AWS substitutes `${...}` (including `${*}`, `${?}` and
   `${$}`) in string-condition values under version `2012-10-17`. Any `${` in
   `aud` or `sub` is indeterminate.
@@ -221,19 +264,53 @@ stdout carries exactly one JSON object.
 |---|---|---|
 | `decision` | always | `matches_trust`, `does_not_match_trust` or `indeterminate` |
 | `scope` | always | `supplied_identity`: the result covers only the supplied context |
-| `statement` | when `Statement` is a one-element array | JSON pointer of the evaluated statement |
+| `statement` | exactly one parsed statement, including an indeterminate result | actual source pointer: `/Statement` or `/Statement/0` |
 | `reason` | always | short explanation |
-| `checks` | supported results | `providerArn` first, then `aud` clauses, then `sub` clauses; each has `field`, `pointer` and `match`; condition checks also have `operator` |
+| `checks` | supported result with one statement | flat provider and condition checks |
+| `statements` | supported result with multiple statements | source-ordered `{statement, match, checks}` groups for every statement |
 | `unsupported` | indeterminate results | `{pointer, reason}` entries sorted by pointer, then reason (byte-wise) |
 
-Within each claim, `StringEquals` precedes `StringLike`. Each check carries its
-actual clause pointer; the provider check omits `operator`. A Block 1-shaped
-policy still produces three checks in the same order, with `operator` added on
-the `aud` / `sub` entries. Indeterminate results omit `checks`.
+Top-level `statement` and `checks` are omitted for multiple statements. A
+supported multi-statement result reports all groups, including nonmatches; its
+reason names matching statement pointers in source order, or says that none
+matches. Indeterminate results omit both `checks` and `statements`; missing or
+empty Statement forms also omit `statement`.
+
+Every flat or grouped check has `field`, `pointer`, and `match` (including false).
+Condition checks add `operator`. Check order is provider first, audience clauses,
+then subject clauses; within each claim, `StringEquals` precedes `StringLike`.
+The provider pointer is the actual scalar or singleton-array item location, and
+its check omits `operator` and `alternatives`.
+
+Each condition check points to its condition key and reports the aggregate OR
+outcome. Condition arrays, including singletons, add `alternatives`: every
+`{pointer, match}` item in source order. For example, a release match against
+production `main` and `release` has `match: true`, with alternative `/0` false
+and `/1` true. Failed alternatives do not fail a passing clause. Duplicates keep
+their original indices. Policy values are not echoed. Scalar condition checks
+omit `alternatives`.
+
+Block 1–2 single-statement scalar inputs retain their existing flat field order,
+check order and reason behavior. Statement objects differ only in their actual
+source pointers. The CLI command and scalar identity format remain unchanged.
 
 Pointers follow RFC 6901: `~` is written `~0` and `/` is written `~1`. Output is
 deterministic: the same inputs give byte-identical stdout, regardless of key
-order in the input files.
+order in the input files. Statement groups and alternative checks keep numeric
+source order, so index 2 precedes index 10. Issue sorting remains lexicographic
+by pointer, then reason. Reordering source arrays preserves decisions but can
+change pointers and evidence order; it does not promise identical reports.
+
+### Intentional changes from Block 2
+
+Statement object/multiple-statement forms, condition-value arrays, and singleton
+Action/Federated arrays are newly supported. Recognized arrays and statements
+are now inspected instead of treated as opaque unsupported constructs.
+Non-object statement items, non-string singleton Action/Federated items, and
+null/object/nested-array condition items now produce input errors. Numeric,
+boolean, and variable-bearing condition items remain indeterminate, reported
+at their individual indices. Missing-claim coverage remains local to the
+statement. This is subset validation, not validation of all AWS policy rules.
 
 | Exit code | Meaning |
 |---|---|
@@ -285,6 +362,8 @@ their structure.
 - [AWS condition logic with multiple keys or values](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-logic-multiple-context-keys-or-values.html)
 - [AWS policy variables](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html)
 - [AWS IAM JSON policy grammar](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html)
+- [AWS Statement element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_statement.html)
+- [AWS explicit and implicit denies](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_AccessPolicyLanguage_Interplay.html)
 - [AWS OIDC federation condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif)
 - [AWS policy evaluation logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html)
 - [AWS GitHub trust policy checks and examples](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html)
