@@ -8,6 +8,10 @@ Generation uses only explicit inventory contents. It does not read a policy or
 contract, infer approval, select matching identities, or invent contexts. Output
 is one nonempty raw identity array accepted by the existing `check` command.
 
+The same saved array can be supplied to [check-plan](terraform-plans.md) for one
+selected proposed Terraform role. Inventory generation and provenance remain
+unchanged; neither checker automatically invokes generation.
+
 ## Input schema and local rules
 
 ```json

@@ -7,7 +7,9 @@ ghostid check --policy <path> --contract <path> --identities <path> --role <role
 JSON remains the default. Explicit `--format json` produces the same bytes and
 schema as omitting the flag. Exact `text` selects the report below; empty,
 unknown, and differently cased values are usage errors (exit 3, empty stdout).
-Only `check` accepts this flag. Help keeps exit 0 and usage on stderr.
+This is the raw `check` layout. Help keeps exit 0 and usage on stderr.
+[Check-plan](terraform-plans.md) also accepts format selection, wrapping this
+unchanged nested report with an overall adapter/provenance header.
 
 Text rendering uses the existing checker result and already parsed policy. It
 does not re-evaluate conditions, infer meaning from English diagnostics, or read

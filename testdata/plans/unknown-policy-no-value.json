@@ -1,0 +1,31 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.16.0",
+  "_ghostid_fixture": "Synthetic offline example; not a real Terraform or AWS export",
+  "errored": false,
+  "resource_changes": [
+    {
+      "address": "aws_iam_role.deploy",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "deploy",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "arn": "arn:aws:iam::123456789012:role/production-deploy",
+          "assume_role_policy": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Sid\": \"ProductionDeploy\",\n      \"Effect\": \"Allow\",\n      \"Principal\": {\n        \"Federated\": \"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"\n      },\n      \"Action\": \"sts:AssumeRoleWithWebIdentity\",\n      \"Condition\": {\n        \"StringEquals\": {\n          \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\",\n          \"token.actions.githubusercontent.com:sub\": \"repo:ghostid-lab/production-deploy:ref:refs/heads/main\"\n        }\n      }\n    }\n  ]\n}\n"
+        },
+        "after": {
+          "arn": "arn:aws:iam::123456789012:role/production-deploy"
+        },
+        "after_unknown": {
+          "assume_role_policy": true
+        },
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

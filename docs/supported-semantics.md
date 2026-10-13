@@ -1,4 +1,4 @@
-# Supported semantics (Blocks 1–7)
+# Supported semantics (Blocks 1–8)
 
 `ghostid eval` answers one narrow question:
 
@@ -21,6 +21,11 @@ Block 7 adds optional `check --format text` presentation, documented in
 [reporting.md](reporting.md). It displays recorded results with literal policy
 values at their original pointers. JSON output and this supported subset remain
 unchanged; text formatting does not evaluate or interpret subjects.
+
+Block 8 adds [check-plan](terraform-plans.md) for one selected proposed role in
+an exported Terraform saved plan. It reuses this policy subset and the exact
+checker without changing raw-command output. Adapter availability and provenance
+have their own documented classifications; they do not expand IAM semantics.
 
 ## Supported policy shape
 

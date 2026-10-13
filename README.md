@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 7.** `eval` evaluates one supplied context against the supported
+**Status: Block 8.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -14,7 +14,9 @@ override matching Allows. `generate` constructs a finite candidate array from
 an explicit offline GitHub context inventory, with legacy/immutable subject
 formats and branch, tag, environment and pull request contexts. `check --format text`
 explains concrete static counterexamples, matching Denies, and incomplete rows
-using recorded evidence and original policy values. AWS verification remains future work.
+using recorded evidence and original policy values. `check-plan` extracts one
+selected proposed IAM role's trust policy from an exported Terraform saved plan
+and runs the same checker. AWS verification remains future work.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -36,6 +38,7 @@ go build -o bin/ghostid.exe ./cmd/ghostid
 ghostid eval --policy <trust-policy.json> --identity <identity.json>
 ghostid check --policy <trust-policy.json> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
 ghostid generate --inventory <inventory.json>
+ghostid check-plan --plan <terraform-plan.json> --resource <exact-address> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
 ```
 
 An identity context is a synthetic JSON object. It is not a JWT:
@@ -285,6 +288,29 @@ literal examples, and copyable PowerShell and macOS/Linux demonstrations.
 PowerShell examples explicitly decode and save UTF-8 after successful generation
 so UTF-16 redirection or a failed generation cannot become check input.
 
+## Check a proposed Terraform role
+
+`check-plan` selects one current `hashicorp/aws` managed `aws_iam_role` from
+`resource_changes` by exact address and uses only `change.after.assume_role_policy`.
+It never invokes Terraform or cloud services, and does not fall back to prior
+policy values. Unknown or sensitive consumed values remain incomplete analysis.
+Known planned ARNs must equal the declared contract role; unavailable ARNs use
+an explicit `declared_role_only` label.
+
+```powershell
+.\bin\ghostid.exe check-plan --plan testdata/plans/broad.json --resource aws_iam_role.deploy --contract testdata/contracts/prod-main.json --identities testdata/candidates/prod-and-experimental.json --role arn:aws:iam::123456789012:role/production-deploy --format text
+$checkExit = $LASTEXITCODE
+$checkExit # 1; experimental candidate /1 is a concrete static counterexample
+```
+
+The new versioned envelope preserves the full checker result and distinguishes
+outer plan pointers from inner pointers into the decoded policy JSON string.
+An unavailable policy uses `check: null`; an errored plan retains usable checker
+findings while forcing overall indeterminate. Existing raw commands are unchanged.
+These plan fixtures are labeled synthetic offline examples, not actual exports.
+See [docs/terraform-plans.md](docs/terraform-plans.md) for classifications, the
+exact schema, role-binding limits, safe saved-plan export, and both-format demos.
+
 ## Exit codes
 
 | Code | `eval` | `check` | `generate` |
@@ -294,8 +320,13 @@ so UTF-16 redirection or a failed generation cannot become check input.
 | 2 | Policy or wildcard context indeterminate | At least one indeterminate row; known violations retained | – |
 | 3 | Input, usage or execution error | Input, usage or execution error; no partial input-analysis report | Usage, inventory, cap, file or output error |
 
-Results go to stdout as JSON by default. Only `check` supports `--format text`;
-format selection does not change its verdict or exit code. Diagnostics go to stderr.
+`check-plan` uses the same verdict exits as `check`, with adapter or checker
+incompleteness taking precedence over known violations. Selection/binding errors
+are exit 3 with no report. It covers one proposed resource, not the whole plan.
+
+Results go to stdout as JSON by default. `check` and `check-plan` support
+`--format text`; format selection does not change verdicts or exit codes.
+Diagnostics go to stderr.
 
 ## What a result means
 

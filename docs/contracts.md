@@ -25,6 +25,10 @@ are usage errors (exit 3). Format selection does not change classification or ex
 
 ## Contract input
 
+Block 8's [check-plan adapter](terraform-plans.md) reuses these contracts and
+candidate rules for one explicitly selected proposed role. Its new outer
+envelope preserves the complete existing check result; raw check output is unchanged.
+
 ```json
 {
   "version": 1,
