@@ -1,0 +1,8 @@
+[
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"
+  },
+  null
+]

@@ -1,4 +1,4 @@
-# Supported semantics (Blocks 1–4)
+# Supported semantics (Blocks 1–5)
 
 `ghostid eval` answers one narrow question:
 
@@ -6,6 +6,12 @@
 > role trust policy, given that the policy stays within the subset below?
 
 Anything outside the subset is reported as `indeterminate`. It is never guessed.
+
+Block 5 adds `ghostid check`, using this same evaluator for every supplied
+candidate and an exact upper-bound approval contract for one declared role.
+The policy subset and `eval` behavior below are unchanged. Contract/candidate
+schemas, role binding, check reporting and its distinct exit codes are defined
+in [contracts.md](contracts.md).
 
 ## Supported policy shape
 

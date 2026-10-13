@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 
+	"github.com/changkevin51/ghostid/internal/check"
 	"github.com/changkevin51/ghostid/internal/policy"
 )
 
 const (
 	exitOK            = 0
+	exitViolation     = 1
 	exitIndeterminate = 2
 	exitError         = 3
 )
@@ -25,22 +27,31 @@ Exit codes: 0 supported evaluation (match or non-match), 2 indeterminate,
 3 input or execution error.
 `
 
+const checkUsage = `usage: ghostid check --policy <path> --contract <path> --identities <path> --role <role-arn>
+
+Checks supplied candidates against an exact approval contract for one role.
+Exit codes: 0 no violations among supplied candidates, 1 violations found,
+2 indeterminate (known violations retained), 3 input or execution error.
+`
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
+		fmt.Fprint(stderr, usage+"\n"+checkUsage)
 		return exitError
 	}
 	switch args[0] {
+	case "check":
+		return runCheck(args[1:], stdout, stderr)
 	case "eval":
 	case "-h", "-help", "--help", "help":
-		fmt.Fprint(stderr, usage)
+		fmt.Fprint(stderr, usage+"\n"+checkUsage)
 		return exitOK
 	default:
-		fmt.Fprintf(stderr, "ghostid: unknown command %q\n%s", args[0], usage)
+		fmt.Fprintf(stderr, "ghostid: unknown command %q\n%s", args[0], usage+"\n"+checkUsage)
 		return exitError
 	}
 
@@ -72,22 +83,80 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	res := policy.Evaluate(p, id)
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(res); err != nil {
-		fmt.Fprintf(stderr, "ghostid: encode result: %v\n", err)
-		return exitError
-	}
-	if _, err := stdout.Write(buf.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "ghostid: write result: %v\n", err)
+	if !writeResult(res, stdout, stderr) {
 		return exitError
 	}
 	if res.Decision == policy.Indeterminate {
 		return exitIndeterminate
 	}
 	return exitOK
+}
+
+func runCheck(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, checkUsage) }
+	policyPath := fs.String("policy", "", "path to the trust policy JSON file")
+	contractPath := fs.String("contract", "", "path to the approval contract JSON file")
+	identitiesPath := fs.String("identities", "", "path to the supplied candidates JSON file")
+	role := fs.String("role", "", "declared target IAM role ARN")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitError
+	}
+	if *policyPath == "" || *contractPath == "" || *identitiesPath == "" || *role == "" || fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "ghostid: check requires --policy, --contract, --identities, --role and no other arguments\n%s", checkUsage)
+		return exitError
+	}
+	p, err := load(*policyPath, policy.ParsePolicy)
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: policy %q: %v\n", *policyPath, err)
+		return exitError
+	}
+	c, err := load(*contractPath, check.ParseContract)
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: contract %q: %v\n", *contractPath, err)
+		return exitError
+	}
+	if err := check.BindRole(c, *role); err != nil {
+		fmt.Fprintf(stderr, "ghostid: %v\n", err)
+		return exitError
+	}
+	candidates, err := load(*identitiesPath, check.ParseCandidates)
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: identities %q: %v\n", *identitiesPath, err)
+		return exitError
+	}
+	res := check.Evaluate(p, c, candidates)
+	if !writeResult(res, stdout, stderr) {
+		return exitError
+	}
+	switch res.Status {
+	case check.Indeterminate:
+		return exitIndeterminate
+	case check.ViolationsFound:
+		return exitViolation
+	default:
+		return exitOK
+	}
+}
+
+func writeResult(res any, stdout, stderr io.Writer) bool {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res); err != nil {
+		fmt.Fprintf(stderr, "ghostid: encode result: %v\n", err)
+		return false
+	}
+	if _, err := stdout.Write(buf.Bytes()); err != nil {
+		fmt.Fprintf(stderr, "ghostid: write result: %v\n", err)
+		return false
+	}
+	return true
 }
 
 func load[T any](path string, parse func([]byte) (T, error)) (T, error) {

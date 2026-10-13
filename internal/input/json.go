@@ -1,4 +1,4 @@
-package policy
+package input
 
 import (
 	"bytes"
@@ -13,10 +13,10 @@ import (
 
 const maxDepth = 64
 
-// decode parses exactly one JSON value into map[string]any, []any, string,
+// Decode parses exactly one JSON value into map[string]any, []any, string,
 // json.Number, bool or nil. Unlike encoding/json alone, it rejects duplicate
 // keys, trailing data, and strings altered by lossy UTF-8 replacement.
-func decode(data []byte) (any, error) {
+func Decode(data []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
 	dec.UseNumber()
 	v, err := readValue(dec, "", 1)
@@ -77,7 +77,7 @@ func readObject(dec *json.Decoder, at string, depth int) (map[string]any, error)
 		if !ok {
 			return nil, fmt.Errorf("%s: object key is not a string", where(at))
 		}
-		kat := ptr(at, k)
+		kat := Pointer(at, k)
 		if err := checkString(k, kat); err != nil {
 			return nil, err
 		}
@@ -96,7 +96,7 @@ func readObject(dec *json.Decoder, at string, depth int) (map[string]any, error)
 func readArray(dec *json.Decoder, at string, depth int) ([]any, error) {
 	a := []any{}
 	for dec.More() {
-		v, err := readValue(dec, ptr(at, strconv.Itoa(len(a))), depth+1)
+		v, err := readValue(dec, Pointer(at, strconv.Itoa(len(a))), depth+1)
 		if err != nil {
 			return nil, err
 		}
@@ -114,8 +114,8 @@ func checkString(s, at string) error {
 
 var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
 
-// ptr appends one RFC 6901 reference token to a JSON pointer.
-func ptr(base, token string) string {
+// Pointer appends one RFC 6901 reference token to a JSON pointer.
+func Pointer(base, token string) string {
 	return base + "/" + pointerEscaper.Replace(token)
 }
 
@@ -126,7 +126,7 @@ func where(at string) string {
 	return at
 }
 
-func kind(v any) string {
+func Kind(v any) string {
 	switch v.(type) {
 	case map[string]any:
 		return "object"
@@ -144,6 +144,6 @@ func kind(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
-func typeErr(at, want string, v any) error {
-	return fmt.Errorf("%s: expected %s, got %s", where(at), want, kind(v))
+func TypeError(at, want string, v any) error {
+	return fmt.Errorf("%s: expected %s, got %s", where(at), want, Kind(v))
 }

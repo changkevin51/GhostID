@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/changkevin51/ghostid/internal/input"
 )
 
 const (
@@ -56,13 +58,13 @@ type Policy struct {
 // JSON-level failures and types IAM does not accept are errors; constructs
 // that may be valid IAM but are outside the subset are recorded in Unsupported.
 func ParsePolicy(data []byte) (Policy, error) {
-	v, err := decode(data)
+	v, err := input.Decode(data)
 	if err != nil {
 		return Policy{}, err
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return Policy{}, typeErr("", "object", v)
+		return Policy{}, input.TypeError("", "object", v)
 	}
 	var c checker
 	if err := c.root(m); err != nil {
@@ -92,19 +94,19 @@ func (c *checker) unsupported(at, format string, args ...any) {
 func (c *checker) missing(m map[string]any, base string, keys ...string) {
 	for _, k := range keys {
 		if _, ok := m[k]; !ok {
-			c.unsupported(ptr(base, k), "required %q is missing", k)
+			c.unsupported(input.Pointer(base, k), "required %q is missing", k)
 		}
 	}
 }
 
 func (c *checker) root(m map[string]any) error {
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		v, at := m[k], ptr("", k)
+		v, at := m[k], input.Pointer("", k)
 		switch k {
 		case "Version":
 			s, ok := v.(string)
 			if !ok {
-				return typeErr(at, "string", v)
+				return input.TypeError(at, "string", v)
 			}
 			if s != "2012-10-17" {
 				c.unsupported(at, "Version %q is not supported; only \"2012-10-17\"", s)
@@ -130,17 +132,17 @@ func (c *checker) statements(v any) error {
 			c.unsupported("/Statement", "Statement must contain at least one statement")
 		}
 		for i, item := range s {
-			at := ptr("/Statement", strconv.Itoa(i))
+			at := input.Pointer("/Statement", strconv.Itoa(i))
 			m, ok := item.(map[string]any)
 			if !ok {
-				return typeErr(at, "object", item)
+				return input.TypeError(at, "object", item)
 			}
 			if err := c.statement(m, at); err != nil {
 				return err
 			}
 		}
 	default:
-		return typeErr("/Statement", "array or object", v)
+		return input.TypeError("/Statement", "array or object", v)
 	}
 	return nil
 }
@@ -148,17 +150,17 @@ func (c *checker) statements(v any) error {
 func (c *checker) statement(m map[string]any, base string) error {
 	st := Statement{Pointer: base}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		v, at := m[k], ptr(base, k)
+		v, at := m[k], input.Pointer(base, k)
 		var err error
 		switch k {
 		case "Sid":
 			if _, ok := v.(string); !ok {
-				err = typeErr(at, "string", v)
+				err = input.TypeError(at, "string", v)
 			}
 		case "Effect":
 			s, ok := v.(string)
 			if !ok {
-				err = typeErr(at, "string", v)
+				err = input.TypeError(at, "string", v)
 			} else if s != effectAllow && s != effectDeny {
 				c.unsupported(at, "Effect %q is not supported; only \"Allow\" or \"Deny\"", s)
 			} else {
@@ -189,16 +191,16 @@ func (c *checker) principal(v any, at string, st *Statement) error {
 	case map[string]any:
 		for _, k := range slices.Sorted(maps.Keys(p)) {
 			if k != "Federated" {
-				c.unsupported(ptr(at, k), "principal type %q is not supported", k)
+				c.unsupported(input.Pointer(at, k), "principal type %q is not supported", k)
 				continue
 			}
-			if err := c.federated(p[k], ptr(at, k), st); err != nil {
+			if err := c.federated(p[k], input.Pointer(at, k), st); err != nil {
 				return err
 			}
 		}
 		c.missing(p, at, "Federated")
 	default:
-		return typeErr(at, "object or string", v)
+		return input.TypeError(at, "object or string", v)
 	}
 	return nil
 }
@@ -213,14 +215,14 @@ func (c *checker) singleString(v any, at string) (Value, bool, error) {
 			c.unsupported(at, "array must contain exactly one string (found %d)", len(s))
 			return Value{}, false, nil
 		}
-		itemAt := ptr(at, "0")
+		itemAt := input.Pointer(at, "0")
 		text, ok := s[0].(string)
 		if !ok {
-			return Value{}, false, typeErr(itemAt, "string", s[0])
+			return Value{}, false, input.TypeError(itemAt, "string", s[0])
 		}
 		return Value{Text: text, Pointer: itemAt}, true, nil
 	default:
-		return Value{}, false, typeErr(at, "string or array", v)
+		return Value{}, false, input.TypeError(at, "string or array", v)
 	}
 }
 
@@ -250,15 +252,15 @@ func (c *checker) action(v any, at string) error {
 func (c *checker) condition(v any, at string, st *Statement) error {
 	m, ok := v.(map[string]any)
 	if !ok {
-		return typeErr(at, "object", v)
+		return input.TypeError(at, "object", v)
 	}
 	seen := make(map[string]bool)
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if k != opEquals && k != opLike {
-			c.unsupported(ptr(at, k), "condition operator %q is not supported", k)
+			c.unsupported(input.Pointer(at, k), "condition operator %q is not supported", k)
 			continue
 		}
-		if err := c.operator(k, m[k], ptr(at, k), st, seen); err != nil {
+		if err := c.operator(k, m[k], input.Pointer(at, k), st, seen); err != nil {
 			return err
 		}
 	}
@@ -273,7 +275,7 @@ func (c *checker) condition(v any, at string, st *Statement) error {
 func (c *checker) operator(op string, v any, at string, st *Statement, seen map[string]bool) error {
 	m, ok := v.(map[string]any)
 	if !ok {
-		return typeErr(at, "object", v)
+		return input.TypeError(at, "object", v)
 	}
 	if len(m) == 0 {
 		c.unsupported(at, "condition operator %q must contain at least one claim", op)
@@ -281,11 +283,11 @@ func (c *checker) operator(op string, v any, at string, st *Statement, seen map[
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		field, ok := claimFields[k]
 		if !ok {
-			c.unsupported(ptr(at, k), "condition key %q is not supported", k)
+			c.unsupported(input.Pointer(at, k), "condition key %q is not supported", k)
 			continue
 		}
 		seen[field] = true
-		clauseAt := ptr(at, k)
+		clauseAt := input.Pointer(at, k)
 		values, array, err := c.values(op, m[k], clauseAt)
 		if err != nil {
 			return err
@@ -302,7 +304,7 @@ func (c *checker) values(op string, v any, at string) ([]Value, bool, error) {
 		}
 		var values []Value
 		for i, item := range items {
-			value, supported, err := c.value(op, item, ptr(at, strconv.Itoa(i)))
+			value, supported, err := c.value(op, item, input.Pointer(at, strconv.Itoa(i)))
 			if err != nil {
 				return nil, true, err
 			}
@@ -330,9 +332,9 @@ func (c *checker) value(op string, v any, at string) (Value, bool, error) {
 			return Value{Text: s, Pointer: at}, true, nil
 		}
 	case json.Number, bool:
-		c.unsupported(at, "%s value is not supported; a single string is required", kind(v))
+		c.unsupported(at, "%s value is not supported; a single string is required", input.Kind(v))
 	default:
-		return Value{}, false, typeErr(at, "string", v)
+		return Value{}, false, input.TypeError(at, "string", v)
 	}
 	return Value{}, false, nil
 }

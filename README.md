@@ -4,14 +4,14 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 4.** The current command takes one trust policy and one supplied
-identity context, and reports whether that context matches a narrowly supported
-trust-policy subset, including combined `StringEquals` and `StringLike` clauses
-on GitHub `aud` and `sub`, alternative condition values, and multiple Allow/Deny
-statements. Statement objects and singleton Action/Federated arrays are also
-supported. Matching Deny statements override matching Allows. Authorization
-contracts, identity generation and AWS verification are planned for later
-blocks and are not implemented.
+**Status: Block 5.** `eval` evaluates one supplied context against the supported
+trust-policy subset. `check` compares a nonempty supplied candidate list with
+an exact approval contract for one declared role, identifying admitted identities
+outside that approved set. The evaluator supports combined `StringEquals` and
+`StringLike` clauses, alternative values, multiple Allow/Deny statements,
+Statement objects and singleton Action/Federated arrays. Matching Denies
+override matching Allows. Candidate generation and AWS verification remain
+future work.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -31,6 +31,7 @@ go build -o bin/ghostid.exe ./cmd/ghostid
 
 ```
 ghostid eval --policy <trust-policy.json> --identity <identity.json>
+ghostid check --policy <trust-policy.json> --contract <contract.json> --identities <candidates.json> --role <role-arn>
 ```
 
 An identity context is a synthetic JSON object. It is not a JWT:
@@ -198,13 +199,57 @@ reports `["/Statement/0"]`. Both retain a matching Allow in grouped evidence.
 Incomplete Denies, unconditional Denies and negative operators remain outside
 the supported subset. Policy and Unicode support checks precede resolution.
 
+## Check an approval contract
+
+Contracts approve exact `providerArn` / `aud` / `sub` tuples. They express an
+upper bound on access; approved identities need not be admitted. Empty approved
+sets are allowed, contract wildcard characters are literal, and candidate lists
+must be nonempty. The required role label must exactly equal the contract role.
+Raw policy JSON carries no owning-role metadata, so this user-supplied label
+does not authenticate policy ownership in AWS.
+
+```powershell
+$role = 'arn:aws:iam::123456789012:role/production-deploy'
+$contract = 'testdata/contracts/prod-main.json'
+$candidates = 'testdata/candidates/prod-and-experimental.json'
+
+# Narrow: approved production, experimental not admitted; exit 0
+.\bin\ghostid.exe check --policy testdata/policies/prod-main.json --contract $contract --identities $candidates --role $role
+$LASTEXITCODE
+
+# Broad: admitted experimental is outside the contract; exit 1
+.\bin\ghostid.exe check --policy testdata/policies/org-wildcard-stringlike.json --contract $contract --identities $candidates --role $role
+$LASTEXITCODE
+
+# Deny correction: experimental explicitly denied; exit 0
+.\bin\ghostid.exe check --policy testdata/policies/org-main-except-experimental.json --contract $contract --identities $candidates --role $role
+$LASTEXITCODE
+```
+
+The broad example reports `status: "violations_found"` and
+`scope: "supplied_candidates"`. Counts are `checked: 2`, `approved_access: 1`,
+`violations: 1`, `not_admitted: 0`, and `indeterminate: 0`. Candidate `/1` retains
+the experimental tuple, `approved: false`, a complete evaluator result proving
+admission, and violation evidence referencing `/approvedIdentities` and matching
+Allow `/Statement/0`.
+
+Every row is retained, including duplicates. Indeterminate rows take precedence
+over violations in the overall result and exit code; known violations remain
+visible. Invalid later rows prevent any partial report. Approved-but-denied
+identities are `not_admitted` and do not violate this contract. A wider contract
+can approve both supplied identities under the same broad policy.
+
+See [docs/contracts.md](docs/contracts.md) for the exact schemas, role validation,
+mixed-result behavior, and all seven credential-free demonstrations.
+
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | Supported evaluation completed, including explicit denial or no matching Allow |
-| 2 | `indeterminate`: the policy or a supplied wildcard value is outside the supported subset |
-| 3 | Input or execution error: malformed JSON, duplicate keys, invalid types, missing fields, unreadable files, bad arguments |
+| Code | `eval` | `check` |
+|---|---|---|
+| 0 | Supported evaluation completed, including explicit denial or no matching Allow | No violations among supplied candidates; all rows supported |
+| 1 | – | At least one definite violation; all rows supported |
+| 2 | Policy or wildcard context indeterminate | At least one indeterminate row; known violations retained |
+| 3 | Input, usage or execution error | Input, usage or execution error; no partial input-analysis report |
 
 Results always go to stdout as JSON. Diagnostics always go to stderr.
 
@@ -218,6 +263,10 @@ Results always go to stdout as JSON. Diagnostics always go to stderr.
   still be admitted.
 - Matching a broad pattern does not enumerate the identities it admits.
 - `indeterminate` is neither safe nor vulnerable. No decision was made.
+- A check violation is a concrete static witness of admitted, unapproved access
+  for a supplied tuple, unverified against AWS. A clean check says only that no
+  violations were found among supplied candidates; it is not a global safety
+  claim or an exhaustive search.
 
 The exact supported subset, the classification rules and their limits are in
 [docs/supported-semantics.md](docs/supported-semantics.md).
