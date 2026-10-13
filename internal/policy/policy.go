@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -13,15 +14,27 @@ const (
 	keySub         = "token.actions.githubusercontent.com:sub"
 	assumeAction   = "sts:AssumeRoleWithWebIdentity"
 	githubProvider = "oidc-provider/token.actions.githubusercontent.com"
+	opEquals       = "StringEquals"
+	opLike         = "StringLike"
 )
 
-// Policy is a trust policy reduced to the supported subset. Provider, Aud and
-// Sub are meaningful only when Unsupported is empty.
+var claimFields = map[string]string{keyAud: "aud", keySub: "sub"}
+
+// Clause is one scalar condition on a supplied aud or sub claim.
+type Clause struct {
+	Field    string
+	Operator string
+	Value    string
+	Pointer  string
+}
+
+// Policy is a trust policy reduced to the supported subset. Provider and
+// Clauses are meaningful only when Unsupported is empty. Clauses are sorted
+// by field, then operator.
 type Policy struct {
 	Statement   string
 	Provider    string
-	Aud         string
-	Sub         string
+	Clauses     []Clause
 	Unsupported []Issue
 }
 
@@ -37,15 +50,27 @@ func ParsePolicy(data []byte) (Policy, error) {
 	if !ok {
 		return Policy{}, typeErr("", "object", v)
 	}
-	var c checker
+	c := checker{seen: make(map[string]bool)}
 	if err := c.root(m); err != nil {
 		return Policy{}, err
 	}
-	slices.SortFunc(c.p.Unsupported, func(a, b Issue) int { return strings.Compare(a.Pointer, b.Pointer) })
+	sortIssues(c.p.Unsupported)
+	slices.SortFunc(c.p.Clauses, func(a, b Clause) int {
+		return cmp.Or(strings.Compare(a.Field, b.Field), strings.Compare(a.Operator, b.Operator))
+	})
 	return c.p, nil
 }
 
-type checker struct{ p Policy }
+func sortIssues(issues []Issue) {
+	slices.SortFunc(issues, func(a, b Issue) int {
+		return cmp.Or(strings.Compare(a.Pointer, b.Pointer), strings.Compare(a.Reason, b.Reason))
+	})
+}
+
+type checker struct {
+	p    Policy
+	seen map[string]bool
+}
 
 func (c *checker) unsupported(at, format string, args ...any) {
 	c.p.Unsupported = append(c.p.Unsupported, Issue{at, fmt.Sprintf(format, args...)})
@@ -194,49 +219,54 @@ func (c *checker) condition(v any, at string) error {
 		return typeErr(at, "object", v)
 	}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		if k != "StringEquals" {
+		if k != opEquals && k != opLike {
 			c.unsupported(ptr(at, k), "condition operator %q is not supported", k)
 			continue
 		}
-		if err := c.stringEquals(m[k], ptr(at, k)); err != nil {
+		if err := c.operator(k, m[k], ptr(at, k)); err != nil {
 			return err
 		}
 	}
-	c.missing(m, at, "StringEquals")
+	for _, k := range []string{keyAud, keySub} {
+		if !c.seen[claimFields[k]] {
+			c.unsupported(at, "required condition key %q is missing", k)
+		}
+	}
 	return nil
 }
 
-func (c *checker) stringEquals(v any, at string) error {
+func (c *checker) operator(op string, v any, at string) error {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return typeErr(at, "object", v)
 	}
+	if len(m) == 0 {
+		c.unsupported(at, "condition operator %q must contain at least one claim", op)
+	}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		var dst *string
-		switch k {
-		case keyAud:
-			dst = &c.p.Aud
-		case keySub:
-			dst = &c.p.Sub
-		default:
+		field, ok := claimFields[k]
+		if !ok {
 			c.unsupported(ptr(at, k), "condition key %q is not supported", k)
 			continue
 		}
-		if err := c.value(m[k], ptr(at, k), dst); err != nil {
+		c.seen[field] = true
+		if err := c.value(op, field, m[k], ptr(at, k)); err != nil {
 			return err
 		}
 	}
-	c.missing(m, at, keyAud, keySub)
 	return nil
 }
 
-func (c *checker) value(v any, at string, dst *string) error {
+func (c *checker) value(op, field string, v any, at string) error {
 	switch s := v.(type) {
 	case string:
 		if strings.Contains(s, "${") {
 			c.unsupported(at, "policy variables are not supported")
+		} else if op == opLike && hasWildcard(s) && !isASCII(s) {
+			c.unsupported(at, "StringLike wildcard matching requires an ASCII pattern")
+		} else {
+			c.p.Clauses = append(c.p.Clauses, Clause{Field: field, Operator: op, Value: s, Pointer: at})
 		}
-		*dst = s
 	case []any, json.Number, bool:
 		c.unsupported(at, "%s value is not supported; a single string is required", kind(v))
 	default:

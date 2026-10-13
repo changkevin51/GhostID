@@ -19,9 +19,10 @@ type Issue struct {
 }
 
 type Check struct {
-	Field   string `json:"field"`
-	Pointer string `json:"pointer"`
-	Match   bool   `json:"match"`
+	Field    string `json:"field"`
+	Operator string `json:"operator,omitempty"`
+	Pointer  string `json:"pointer"`
+	Match    bool   `json:"match"`
 }
 
 type Result struct {
@@ -43,16 +44,29 @@ func Evaluate(p Policy, id Identity) Result {
 		r.Unsupported = p.Unsupported
 		return r
 	}
-	cond := p.Statement + "/Condition/StringEquals/"
+	if issues := contextIssues(p, id); len(issues) > 0 {
+		r.Decision = Indeterminate
+		r.Reason = "StringLike wildcard matching requires ASCII patterns and supplied values; no trust decision was made"
+		r.Unsupported = issues
+		return r
+	}
 	r.Checks = []Check{
-		{"providerArn", p.Statement + "/Principal/Federated", id.ProviderArn == p.Provider},
-		{"aud", cond + keyAud, id.Aud == p.Aud},
-		{"sub", cond + keySub, id.Sub == p.Sub},
+		{Field: "providerArn", Pointer: p.Statement + "/Principal/Federated", Match: id.ProviderArn == p.Provider},
+	}
+	for _, cl := range p.Clauses {
+		r.Checks = append(r.Checks, Check{
+			Field: cl.Field, Operator: cl.Operator, Pointer: cl.Pointer,
+			Match: satisfies(cl, claim(id, cl.Field)),
+		})
 	}
 	var diff []string
 	for _, c := range r.Checks {
 		if !c.Match {
-			diff = append(diff, c.Field)
+			name := c.Field
+			if c.Operator != "" {
+				name += " " + c.Operator
+			}
+			diff = append(diff, name)
 		}
 	}
 	if len(diff) > 0 {
@@ -61,6 +75,33 @@ func Evaluate(p Policy, id Identity) Result {
 		return r
 	}
 	r.Decision = MatchesTrust
-	r.Reason = "supplied providerArn, aud, and sub exactly equal the statement's Federated principal and StringEquals values (trust-policy match only; not verified against AWS)"
+	r.Reason = "supplied providerArn equals the statement's Federated principal and every aud/sub clause matches (trust-policy match only; not verified against AWS)"
 	return r
+}
+
+// contextIssues validates the wildcard boundary before any comparison so a
+// provider or condition mismatch cannot hide an unsupported supplied value.
+func contextIssues(p Policy, id Identity) []Issue {
+	var issues []Issue
+	for _, cl := range p.Clauses {
+		if cl.Operator == opLike && hasWildcard(cl.Value) && !isASCII(claim(id, cl.Field)) {
+			issues = append(issues, Issue{Pointer: cl.Pointer, Reason: "StringLike wildcard matching requires an ASCII supplied " + cl.Field + " value"})
+		}
+	}
+	sortIssues(issues)
+	return issues
+}
+
+func claim(id Identity, field string) string {
+	if field == "aud" {
+		return id.Aud
+	}
+	return id.Sub
+}
+
+func satisfies(cl Clause, v string) bool {
+	if cl.Operator == opLike {
+		return like(cl.Value, v)
+	}
+	return cl.Value == v
 }

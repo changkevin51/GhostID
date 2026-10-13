@@ -4,6 +4,7 @@
 - Build: `go build -o bin/ghostid ./cmd/ghostid` (Windows: `bin/ghostid.exe`)
 - Verify: `gofmt -l .` (expect no output), `go vet ./...`, `go test ./...`
 - Offline check: `GOPROXY=off GOTOOLCHAIN=local go test -count=1 ./...`
+- Optional matcher fuzzing: `go test -run '^$' -fuzz=FuzzLike -fuzztime=10s ./internal/policy`
 - On Windows, if `go` is not on PATH, use `C:\Program Files\Go\bin\go.exe`.
 
 ## Conventions

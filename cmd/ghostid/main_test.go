@@ -67,9 +67,10 @@ type output struct {
 	Statement string `json:"statement"`
 	Reason    string `json:"reason"`
 	Checks    []struct {
-		Field   string `json:"field"`
-		Pointer string `json:"pointer"`
-		Match   bool   `json:"match"`
+		Field    string `json:"field"`
+		Operator string `json:"operator"`
+		Pointer  string `json:"pointer"`
+		Match    bool   `json:"match"`
 	} `json:"checks"`
 	Unsupported []struct {
 		Pointer string `json:"pointer"`
@@ -97,31 +98,43 @@ func parseOutput(t *testing.T, stdout string) output {
 const (
 	stmt = "/Statement/0"
 	se   = stmt + "/Condition/StringEquals/"
+	sl   = stmt + "/Condition/StringLike/"
 )
 
 var (
-	prodPolicy       = fixture("policies", "prod-main.json")
-	stringLikePolicy = fixture("policies", "org-wildcard-stringlike.json")
-	malformedPolicy  = fixture("policies", "malformed.json")
-	prodIdentity     = fixture("identities", "prod-main.json")
-	expIdentity      = fixture("identities", "experimental-main.json")
-	noSubIdentity    = fixture("identities", "missing-sub.json")
+	prodPolicy          = fixture("policies", "prod-main.json")
+	stringLikePolicy    = fixture("policies", "org-wildcard-stringlike.json")
+	prodLikePolicy      = fixture("policies", "prod-any-branch-stringlike.json")
+	stringNotLikePolicy = fixture("policies", "stringnotlike.json")
+	malformedPolicy     = fixture("policies", "malformed.json")
+	prodIdentity        = fixture("identities", "prod-main.json")
+	expIdentity         = fixture("identities", "experimental-main.json")
+	noSubIdentity       = fixture("identities", "missing-sub.json")
+	unicodeIdentity     = fixture("identities", "prod-unicode-branch.json")
 )
 
 func TestSupportedEvaluations(t *testing.T) {
 	tests := []struct {
-		name     string
-		identity string
-		decision string
-		mismatch []string
+		name      string
+		policy    string
+		identity  string
+		decision  string
+		mismatch  []string
+		pointers  []string
+		operators []string
 	}{
-		{"match", prodIdentity, "matches_trust", nil},
-		{"different repository", expIdentity, "does_not_match_trust", []string{"sub"}},
+		{"match", prodPolicy, prodIdentity, "matches_trust", nil,
+			[]string{stmt + "/Principal/Federated", se + "token.actions.githubusercontent.com:aud", se + "token.actions.githubusercontent.com:sub"}, []string{"", "StringEquals", "StringEquals"}},
+		{"different repository", prodPolicy, expIdentity, "does_not_match_trust", []string{"sub"},
+			[]string{stmt + "/Principal/Federated", se + "token.actions.githubusercontent.com:aud", se + "token.actions.githubusercontent.com:sub"}, []string{"", "StringEquals", "StringEquals"}},
+		{"org wildcard admits experimental", stringLikePolicy, expIdentity, "matches_trust", nil,
+			[]string{stmt + "/Principal/Federated", se + "token.actions.githubusercontent.com:aud", sl + "token.actions.githubusercontent.com:sub"}, []string{"", "StringEquals", "StringLike"}},
+		{"production wildcard rejects experimental", prodLikePolicy, expIdentity, "does_not_match_trust", []string{"sub"},
+			[]string{stmt + "/Principal/Federated", se + "token.actions.githubusercontent.com:aud", sl + "token.actions.githubusercontent.com:sub"}, []string{"", "StringEquals", "StringLike"}},
 	}
-	wantPointers := []string{stmt + "/Principal/Federated", se + "token.actions.githubusercontent.com:aud", se + "token.actions.githubusercontent.com:sub"}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stdout, stderr, code := ghostid(t, "eval", "--policy", prodPolicy, "--identity", tt.identity)
+			stdout, stderr, code := ghostid(t, "eval", "--policy", tt.policy, "--identity", tt.identity)
 			if code != 0 || stderr != "" {
 				t.Fatalf("exit = %d, stderr = %q", code, stderr)
 			}
@@ -129,33 +142,55 @@ func TestSupportedEvaluations(t *testing.T) {
 			if o.Decision != tt.decision || o.Statement != stmt || o.Unsupported != nil {
 				t.Errorf("decision/statement/unsupported = %q/%q/%v", o.Decision, o.Statement, o.Unsupported)
 			}
-			var pointers, mismatch []string
+			var pointers, operators, fields, mismatch []string
 			for _, c := range o.Checks {
 				pointers = append(pointers, c.Pointer)
+				operators = append(operators, c.Operator)
+				fields = append(fields, c.Field)
 				if !c.Match {
 					mismatch = append(mismatch, c.Field)
 				}
 			}
-			if !slices.Equal(pointers, wantPointers) || !slices.Equal(mismatch, tt.mismatch) {
-				t.Errorf("check pointers = %q, mismatched = %q", pointers, mismatch)
+			if !slices.Equal(pointers, tt.pointers) || !slices.Equal(operators, tt.operators) ||
+				!slices.Equal(fields, []string{"providerArn", "aud", "sub"}) || !slices.Equal(mismatch, tt.mismatch) {
+				t.Errorf("check pointers = %q, operators = %q, fields = %q, mismatched = %q", pointers, operators, fields, mismatch)
+			}
+			var wire struct {
+				Checks []map[string]json.RawMessage `json:"checks"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &wire); err != nil {
+				t.Fatal(err)
+			}
+			if _, exists := wire.Checks[0]["operator"]; exists {
+				t.Error("providerArn check must omit operator")
 			}
 		})
 	}
 }
 
 func TestIndeterminateExitCode(t *testing.T) {
-	stdout, stderr, code := ghostid(t, "eval", "--policy", stringLikePolicy, "--identity", prodIdentity)
-	if code != 2 || stderr != "" {
-		t.Fatalf("exit = %d, stderr = %q", code, stderr)
+	tests := []struct {
+		name, policy, identity string
+		pointers               []string
+	}{
+		{"unsupported operator", stringNotLikePolicy, expIdentity, []string{stmt + "/Condition/StringNotLike"}},
+		{"Unicode wildcard context", prodLikePolicy, unicodeIdentity, []string{sl + "token.actions.githubusercontent.com:sub"}},
 	}
-	o := parseOutput(t, stdout)
-	var pointers []string
-	for _, u := range o.Unsupported {
-		pointers = append(pointers, u.Pointer)
-	}
-	want := []string{se + "token.actions.githubusercontent.com:sub", stmt + "/Condition/StringLike"}
-	if o.Decision != "indeterminate" || o.Checks != nil || !slices.Equal(pointers, want) {
-		t.Errorf("decision = %q, checks = %v, unsupported pointers = %q", o.Decision, o.Checks, pointers)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, stderr, code := ghostid(t, "eval", "--policy", tt.policy, "--identity", tt.identity)
+			if code != 2 || stderr != "" {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			o := parseOutput(t, stdout)
+			var pointers []string
+			for _, u := range o.Unsupported {
+				pointers = append(pointers, u.Pointer)
+			}
+			if o.Decision != "indeterminate" || o.Statement != stmt || o.Checks != nil || !slices.Equal(pointers, tt.pointers) {
+				t.Errorf("decision = %q, checks = %v, unsupported pointers = %q", o.Decision, o.Checks, pointers)
+			}
+		})
 	}
 }
 
@@ -166,7 +201,7 @@ func TestErrors(t *testing.T) {
 	}{
 		{"malformed policy", []string{"eval", "--policy", malformedPolicy, "--identity", prodIdentity}},
 		{"identity missing sub", []string{"eval", "--policy", prodPolicy, "--identity", noSubIdentity}},
-		{"error wins over indeterminate", []string{"eval", "--policy", stringLikePolicy, "--identity", noSubIdentity}},
+		{"error wins over indeterminate", []string{"eval", "--policy", stringNotLikePolicy, "--identity", noSubIdentity}},
 		{"identity flag missing", []string{"eval", "--policy", prodPolicy}},
 		{"policy flag missing", []string{"eval", "--identity", prodIdentity}},
 		{"policy file missing", []string{"eval", "--policy", fixture("policies", "does-not-exist.json"), "--identity", prodIdentity}},
@@ -193,9 +228,9 @@ func TestHelp(t *testing.T) {
 }
 
 func TestRepeatedRunsIdentical(t *testing.T) {
-	first, _, _ := ghostid(t, "eval", "--policy", prodPolicy, "--identity", prodIdentity)
-	second, _, _ := ghostid(t, "eval", "--policy", prodPolicy, "--identity", prodIdentity)
-	if first == "" || first != second {
+	first, firstErr, firstCode := ghostid(t, "eval", "--policy", stringLikePolicy, "--identity", expIdentity)
+	second, secondErr, secondCode := ghostid(t, "eval", "--policy", stringLikePolicy, "--identity", expIdentity)
+	if firstCode != 0 || secondCode != 0 || firstErr != "" || secondErr != "" || first == "" || first != second {
 		t.Errorf("outputs differ:\n%s\n%s", first, second)
 	}
 }

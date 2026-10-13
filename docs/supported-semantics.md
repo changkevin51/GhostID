@@ -1,4 +1,4 @@
-# Supported semantics (Block 1)
+# Supported semantics (Blocks 1–2)
 
 `ghostid eval` answers one narrow question:
 
@@ -38,39 +38,91 @@ Anything outside the subset is reported as `indeterminate`. It is never guessed.
 - `Principal` is an object whose only key is `Federated`. The value is one string of
   the form `arn:<partition>:iam::<12-digit account>:oidc-provider/token.actions.githubusercontent.com`.
 - `Action` is exactly the string `"sts:AssumeRoleWithWebIdentity"`.
-- `Condition` contains only `StringEquals`. `StringEquals` contains exactly the
-  keys `token.actions.githubusercontent.com:aud` and
+- `Condition` contains `StringEquals`, `StringLike`, or both. Each present
+  operator is a nonempty object containing only the exact keys
+  `token.actions.githubusercontent.com:aud` and
   `token.actions.githubusercontent.com:sub`, each with one string value and no
-  `${`.
+  `${`. Across the operators, each claim must appear at least once. Claims can
+  be split between operators or repeated under both; repeated clauses all apply.
 - No other policy or statement elements are present.
+
+For example, this condition supports an exact audience and an organization-wide
+subject on `main`:
+
+```json
+"Condition": {
+  "StringEquals": {
+    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+  },
+  "StringLike": {
+    "token.actions.githubusercontent.com:sub": "repo:ghostid-lab/*:ref:refs/heads/main"
+  }
+}
+```
 
 ## Matching rules
 
-When the policy is fully supported, three exact string comparisons are made:
+When the policy and supplied wildcard values are fully supported, the provider
+and every condition clause are compared:
 
 | Identity field | Policy location | Comparison |
 |---|---|---|
 | `providerArn` | `/Statement/0/Principal/Federated` | exact equality |
 | `aud` | `/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:aud` | exact, case-sensitive |
 | `sub` | `/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub` | exact, case-sensitive |
+| `aud` / `sub` | the corresponding `/Statement/0/Condition/StringLike/<key>` | case-sensitive, whole-string wildcard matching |
 
-- AWS defines `StringEquals` as "exact matching, case sensitive". Only the `*Like`
-  operators interpret `*` and `?` as wildcards, so in `StringEquals` they are
-  ordinary characters.
-- AWS combines multiple keys under one condition operator with logical AND, so
-  `aud` and `sub` must both match. Matching only one of them is not enough.
+- `StringEquals` compares exactly, including literal `*` and `?`.
+- `StringLike` uses `*` for zero or more characters and `?` for one character,
+  anywhere in the pattern. Matching is anchored at both ends. `/` and `:` do not
+  act as separators. Every other character is literal, including `.`, brackets,
+  backslashes, whitespace and control characters. This follows
+  [AWS string condition operators](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html).
+- Every operator and key is combined with AND, including two clauses for the
+  same claim, as described by
+  [AWS condition logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-logic-multiple-context-keys-or-values.html).
+- There is no wildcard escape syntax in the supported subset. Backslash is
+  literal. AWS uses `${*}` and `${?}` to represent literal wildcard characters;
+  those [policy variables](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html)
+  stay unsupported here.
 - `sub` is treated as an opaque string. Repository, branch, environment and
   workflow are never extracted from it.
-- Values are not trimmed or normalized.
+- Values are not trimmed, percent-decoded or normalized.
 
-The result is `matches_trust` only if all three comparisons succeed.
+The result is `matches_trust` only if the provider and every clause match.
+
+### Unicode boundary
+
+`StringEquals` and `StringLike` patterns without `*` or `?` compare exactly,
+including accepted non-ASCII text. Wildcard matching is evaluated only when
+both the pattern and its supplied claim are ASCII:
+
+- A non-ASCII wildcard pattern is unsupported during policy parsing.
+- A non-ASCII supplied value for an ASCII wildcard pattern is unsupported during
+  evaluation, at that clause's pointer. The result is `indeterminate`, with
+  `unsupported` evidence and no `checks`, even if the provider or another clause
+  would fail.
+
+This is an implementation limit. AWS describes `?` as matching one character,
+but the cited documentation does not establish byte, code point or grapheme
+semantics for Unicode. GhostID does not assume those semantics. The matcher
+uses bytes, O(1) extra space and O(pattern length × value length) worst-case
+time, without recursion, regular expressions or path matching.
+
+### AWS policy acceptance
+
+[AWS checks GitHub trust policies at creation and update](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html):
+`sub` must be present and cannot be null or solely wildcards (`*` / `?`). GhostID
+does not check whether AWS would accept a policy. A wildcard-only `StringLike`
+subject such as `"*"` is evaluated using the matching rules above; a missing
+claim is indeterminate under GhostID's coverage rule.
 
 ## Classification: supported, indeterminate, or error
 
 Errors (exit 3) are limited to JSON-level failures and to JSON types that the
 IAM grammar does not accept in the elements GhostID inspects. Everything else
 outside the subset is `indeterminate` (exit 2), because it may be valid IAM that
-Block 1 simply does not evaluate.
+GhostID simply does not evaluate.
 
 | Location | Supported | Indeterminate | Error |
 |---|---|---|---|
@@ -84,16 +136,23 @@ Block 1 simply does not evaluate.
 | `Principal` | object with only `Federated` | any string (e.g. `"*"`); other keys (`AWS`, `Service`, …); missing; missing `Federated` | array, number, boolean, null |
 | `Federated` | string matching the GitHub OIDC provider ARN shape | other string; array | object, number, boolean, null |
 | `Action` | `"sts:AssumeRoleWithWebIdentity"` | other string; array; missing | object, number, boolean, null |
-| `Condition` | object with only `StringEquals` | other operators; missing; missing `StringEquals` | non-object |
-| `StringEquals` | exactly the `aud` and `sub` keys | other keys (including case variants); missing `aud` or `sub` | non-object |
-| `aud` / `sub` value | string without `${` | string containing `${`; array; number; boolean | null, object |
+| `Condition` | object with `StringEquals`, `StringLike`, or both; `aud` and `sub` each present across them | other operators; missing; either claim absent from all supported operators | non-object |
+| `StringEquals` / `StringLike` | nonempty object with only exact `aud` / `sub` keys | empty object; other keys (including case variants) | non-object |
+| `aud` / `sub` policy value | string without `${`; wildcard `StringLike` pattern must be ASCII | string containing `${`; non-ASCII wildcard pattern; array; number; boolean | null, object |
+| supplied claim for a wildcard `StringLike` clause | ASCII string | accepted non-ASCII string (evaluation-time issue) | identity input failures below |
 
 Conservative choices to be aware of:
 
-- **The whole policy is validated before any comparison.** A match on `aud` and
-  `sub` never hides an unsupported construct elsewhere, and neither does a
-  mismatch.
-- **All reachable issues are reported**, sorted by JSON pointer.
+- **The whole policy is validated before any comparison.** Policy issues take
+  precedence; when none exist, all context-dependent wildcard Unicode checks
+  run before comparisons. Matches and mismatches cannot hide unsupported input.
+- **All reachable issues are reported**, sorted by JSON pointer, then reason
+  when pointers are equal.
+- **Claim coverage counts presence.** A recognized claim under either supported
+  operator counts even when its value is unsupported. A missing claim is reported
+  at `/Statement/0/Condition`, with its name in the reason. If both are missing,
+  two issues share that pointer and are ordered by reason. An empty supported
+  block is also reported at its operator pointer.
 - **Contents of unsupported constructs are not inspected.** Extra elements,
   other operators, array values, multi-statement arrays and a single-object
   `Statement` are each reported at their own location. A type error nested inside
@@ -103,7 +162,7 @@ Conservative choices to be aware of:
   When there are several type errors, the first one in sorted-key order is
   reported.
 - **Condition key names.** AWS treats key names case-insensitively, so
-  `token.actions.githubusercontent.com:SUB` names the same key. Block 1 supports
+  `token.actions.githubusercontent.com:SUB` names the same key. GhostID supports
   only the exact lowercase spelling and reports any variant as unsupported rather
   than ignoring it.
 - **Action spelling.** Only the exact string `sts:AssumeRoleWithWebIdentity` is
@@ -112,15 +171,19 @@ Conservative choices to be aware of:
   `${$}`) in string-condition values under version `2012-10-17`. Any `${` in
   `aud` or `sub` is indeterminate.
 - **Number and boolean condition values.** The IAM grammar allows numeric and
-  Boolean values without quotes. Block 1 does not model that conversion, so they
+  Boolean values without quotes. GhostID does not model that conversion, so they
   are indeterminate.
 - **Federated principal shape.** AWS fills the
   `token.actions.githubusercontent.com:*` condition keys only for tokens from that
   provider. A different provider (GitLab, Cognito, a GitHub Enterprise custom
   issuer, a mixed-case host) paired with these keys cannot be evaluated by exact
   comparison, so it is indeterminate.
-- **`Id` is unsupported.** It has no authorization effect, but Block 1 accepts no
+- **`Id` is unsupported.** It has no authorization effect, but GhostID accepts no
   extra elements.
+- **Other condition operators stay unsupported.** This includes `StringNotLike`,
+  `StringEqualsIgnoreCase`, `StringLikeIfExists`, `ForAnyValue:StringLike`,
+  `ForAllValues:StringLike`, `Null`, `ArnLike` and case variants such as
+  `stringlike`. Their contents are not inspected.
 
 ## JSON input rules (both files)
 
@@ -160,8 +223,13 @@ stdout carries exactly one JSON object.
 | `scope` | always | `supplied_identity`: the result covers only the supplied context |
 | `statement` | when `Statement` is a one-element array | JSON pointer of the evaluated statement |
 | `reason` | always | short explanation |
-| `checks` | supported results | `providerArn`, `aud` and `sub`, in that order, each with its policy pointer and `match` |
-| `unsupported` | indeterminate results | `{pointer, reason}` entries sorted by pointer (byte-wise) |
+| `checks` | supported results | `providerArn` first, then `aud` clauses, then `sub` clauses; each has `field`, `pointer` and `match`; condition checks also have `operator` |
+| `unsupported` | indeterminate results | `{pointer, reason}` entries sorted by pointer, then reason (byte-wise) |
+
+Within each claim, `StringEquals` precedes `StringLike`. Each check carries its
+actual clause pointer; the provider check omits `operator`. A Block 1-shaped
+policy still produces three checks in the same order, with `operator` added on
+the `aud` / `sub` entries. Indeterminate results omit `checks`.
 
 Pointers follow RFC 6901: `~` is written `~0` and `/` is written `~1`. Output is
 deterministic: the same inputs give byte-identical stdout, regardless of key
@@ -190,9 +258,10 @@ order in the input files.
 - **`indeterminate`** is not a safety verdict in either direction. An unsupported
   policy is neither safe nor vulnerable by virtue of being unsupported.
 - Each run checks one identity. Finding no match proves nothing about the set of
-  all identities the policy admits.
+  all identities the policy admits. Matching one identity against `StringLike`
+  does not enumerate everything the pattern admits.
 
-## GitHub subject formats (not interpreted in Block 1)
+## GitHub subject formats (not interpreted)
 
 GitHub documents several `sub` formats, including:
 
@@ -206,7 +275,7 @@ GitHub documents several `sub` formats, including:
 - customized subject claims.
 
 The fixture subjects are synthetic, name-based strings. A new live repository may
-emit a different format. Block 1 compares strings and draws no conclusions from
+emit a different format. GhostID compares strings and draws no conclusions from
 their structure.
 
 ## References
@@ -218,5 +287,6 @@ their structure.
 - [AWS IAM JSON policy grammar](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html)
 - [AWS OIDC federation condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif)
 - [AWS policy evaluation logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html)
+- [AWS GitHub trust policy checks and examples](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html)
 - [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)
 - [GitHub OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)

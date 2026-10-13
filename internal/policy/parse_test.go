@@ -7,6 +7,9 @@ import (
 
 func TestPolicyErrors(t *testing.T) {
 	seWith := func(pairs ...string) string { return obj("Condition", obj("StringEquals", pairs...)) }
+	slWith := func(pairs ...string) string {
+		return obj("Condition", obj("StringEquals", pair(KA, A)), obj("StringLike", pairs...))
+	}
 	tests := []struct{ name, policy string }{
 		{"truncated", trust(P, A, S)[:40]},
 		{"empty", ""},
@@ -32,6 +35,16 @@ func TestPolicyErrors(t *testing.T) {
 		{"invalid utf-8 in sub", trust(P, A, "repo:ghostid-lab/\xff:ref:refs/heads/main")},
 		{"nesting too deep", doc(canonical, raw("Resource", strings.Repeat("[", 70)+strings.Repeat("]", 70)))},
 		{"type error wins over unsupported", doc(raw("Sid", "5"), pair("Effect", "Deny"), principal, action, cond)},
+		{"stringlike string", doc(sid, effect, principal, action, obj("Condition", pair("StringLike", "x")))},
+		{"stringlike array", doc(sid, effect, principal, action, obj("Condition", raw("StringLike", "[]")))},
+		{"stringlike number", doc(sid, effect, principal, action, obj("Condition", raw("StringLike", "1")))},
+		{"stringlike boolean", doc(sid, effect, principal, action, obj("Condition", raw("StringLike", "true")))},
+		{"stringlike null", doc(sid, effect, principal, action, obj("Condition", raw("StringLike", "null")))},
+		{"stringlike sub null", doc(sid, effect, principal, action, slWith(raw(KS, "null")))},
+		{"stringlike sub object", doc(sid, effect, principal, action, slWith(raw(KS, `{"value":"x"}`)))},
+		{"duplicate stringlike sub", doc(sid, effect, principal, action, slWith(pair(KS, ORG), pair(KS, S)))},
+		{"duplicate stringlike operator", doc(sid, effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A)), stringLike, stringLike))},
+		{"stringlike error wins over unsupported operator", doc(sid, effect, principal, action, obj("Condition", obj("ArnLike", pair(KS, "*")), obj("StringEquals", pair(KA, A)), obj("StringLike", raw(KS, "null"))))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
