@@ -4,7 +4,7 @@
 intent for one declared role and a nonempty list of supplied candidates:
 
 ```text
-ghostid check --policy <path> --contract <path> --identities <path> --role <role-arn>
+ghostid check --policy <path> --contract <path> --identities <path> --role <role-arn> [--format json|text]
 ```
 
 A contract is an upper bound on access: only approved identities may be
@@ -17,6 +17,11 @@ Block 6's [inventory generator](inventories.md) can construct this command's
 raw candidate array. Check still retains every supplied row, uses
 `supplied_candidates`, and makes no exhaustive/global safety claim. Generating
 candidates does not approve them or require new check flags.
+
+Block 7 adds an optional [text report](reporting.md) using the existing result
+and parsed policy values. JSON remains the default, with unchanged bytes and
+schema. Only exact `json` and `text` formats are accepted; other or empty values
+are usage errors (exit 3). Format selection does not change classification or exits.
 
 ## Contract input
 
@@ -131,7 +136,8 @@ it does not produce an indeterminate check by itself.
 
 ## Exact report schema
 
-stdout contains exactly one JSON object; exits 0, 1 and 2 have empty stderr.
+For the default or explicit `--format json`, stdout contains exactly one JSON
+object; exits 0, 1 and 2 have empty stderr in either format.
 Fields appear in the order below. Evidence retains source pointers and the
 existing evaluator diagnostics; supplied identities are concrete witnesses.
 
@@ -236,7 +242,8 @@ Exit 0 means **no violations found among these supplied candidates**. It does
 not prove that every identity the policy admits is approved. A broad policy is
 not automatically a violation: it depends on the exact contract and supplied
 contexts. An offending candidate is already a concrete static witness; GhostID
-does not generate candidates or claim an exhaustive real identity inventory.
+does not generate candidates during a check or claim an exhaustive real identity
+inventory. The separate inventory generator constructs an explicit finite set.
 
 Neither admission nor a violation establishes authentic token issuance,
 workflow execution rights, attacker control, AWS role assumption or resource

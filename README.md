@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 6.** `eval` evaluates one supplied context against the supported
+**Status: Block 7.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -12,8 +12,9 @@ outside that approved set. The evaluator supports combined `StringEquals` and
 Statement objects and singleton Action/Federated arrays. Matching Denies
 override matching Allows. `generate` constructs a finite candidate array from
 an explicit offline GitHub context inventory, with legacy/immutable subject
-formats and branch, tag, environment and pull request contexts. AWS verification
-remains future work.
+formats and branch, tag, environment and pull request contexts. `check --format text`
+explains concrete static counterexamples, matching Denies, and incomplete rows
+using recorded evidence and original policy values. AWS verification remains future work.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -33,7 +34,7 @@ go build -o bin/ghostid.exe ./cmd/ghostid
 
 ```
 ghostid eval --policy <trust-policy.json> --identity <identity.json>
-ghostid check --policy <trust-policy.json> --contract <contract.json> --identities <candidates.json> --role <role-arn>
+ghostid check --policy <trust-policy.json> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
 ghostid generate --inventory <inventory.json>
 ```
 
@@ -245,6 +246,14 @@ can approve both supplied identities under the same broad policy.
 See [docs/contracts.md](docs/contracts.md) for the exact schemas, role validation,
 mixed-result behavior, and all seven credential-free demonstrations.
 
+Add `--format text` to any check command for a readable report. JSON remains the
+default; explicit `--format json` produces identical bytes. Text retains every
+candidate and all five counts, expands violations and explicit Denies with
+literal policy evidence, and shows every unsupported issue for incomplete rows.
+Strings use lossless ASCII Go quoting so controls and invisible Unicode cannot
+change report structure. See [docs/reporting.md](docs/reporting.md) for the
+layout, source references, and both-format demonstrations.
+
 ## Generate candidates from an inventory
 
 `generate` reads explicit repositories, contexts, audiences and one provider;
@@ -285,7 +294,8 @@ so UTF-16 redirection or a failed generation cannot become check input.
 | 2 | Policy or wildcard context indeterminate | At least one indeterminate row; known violations retained | – |
 | 3 | Input, usage or execution error | Input, usage or execution error; no partial input-analysis report | Usage, inventory, cap, file or output error |
 
-Results always go to stdout as JSON. Diagnostics always go to stderr.
+Results go to stdout as JSON by default. Only `check` supports `--format text`;
+format selection does not change its verdict or exit code. Diagnostics go to stderr.
 
 ## What a result means
 

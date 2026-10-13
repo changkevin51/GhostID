@@ -257,12 +257,18 @@ func TestCheckInputErrors(t *testing.T) {
 		}{tt.name, args, tt.diagnostic})
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			stdout, stderr, code := ghostid(t, tt.args...)
-			if code != 3 || stdout != "" || stderr == "" || !strings.Contains(stderr, tt.diagnostic) {
-				t.Errorf("exit = %d, stdout %q, stderr %q; want error %q without partial report", code, stdout, stderr, tt.diagnostic)
-			}
-		})
+		for _, format := range []string{"", "json", "text"} {
+			t.Run(tt.name+"/"+format, func(t *testing.T) {
+				args := slices.Clone(tt.args)
+				if format != "" {
+					args = append(args, "--format", format)
+				}
+				stdout, stderr, code := ghostid(t, args...)
+				if code != 3 || stdout != "" || stderr == "" || !strings.Contains(stderr, tt.diagnostic) {
+					t.Errorf("exit = %d, stdout %q, stderr %q; want error %q without partial report", code, stdout, stderr, tt.diagnostic)
+				}
+			})
+		}
 	}
 }
 

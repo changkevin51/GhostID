@@ -1,4 +1,4 @@
-# Supported semantics (Blocks 1–6)
+# Supported semantics (Blocks 1–7)
 
 `ghostid eval` answers one narrow question:
 
@@ -16,6 +16,11 @@ in [contracts.md](contracts.md).
 Block 6 adds offline candidate construction from an explicit inventory, described
 in [inventories.md](inventories.md). It does not expand this policy subset or
 change evaluator/check semantics, scopes, evidence or exit codes.
+
+Block 7 adds optional `check --format text` presentation, documented in
+[reporting.md](reporting.md). It displays recorded results with literal policy
+values at their original pointers. JSON output and this supported subset remain
+unchanged; text formatting does not evaluate or interpret subjects.
 
 ## Supported policy shape
 

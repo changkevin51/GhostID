@@ -1,0 +1,32 @@
+GhostID check
+status: violations_found
+scope: supplied_candidates
+roleArn (declared): "arn:aws:iam::123456789012:role/production-deploy"
+policy: "policy.json"
+contract: "contract.json"
+identities: "candidates.json"
+counts: checked=2 approved_access=1 violations=1 not_admitted=0 indeterminate=0
+summary: Concrete static counterexamples to the supplied approval contract: 1.
+limits: Static, finite-candidate analysis; no proof of token issuance, workflow reachability, attacker control, AWS role assumption or resource access.
+role note: The declared role is a user-supplied label; policy ownership in AWS is unverified.
+references: candidate=identities; contract=contract; policy=policy.
+strings: ASCII Go-quoted literals; escapes preserve original strings.
+
+candidate "/0": status=approved_access approved=true decision=matches_trust resolution=allow_match
+  providerArn: "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  aud: "sts.amazonaws.com"
+  sub: "repo:ghostid-lab/production-deploy:ref:refs/heads/main"
+
+candidate "/1": status=violation approved=false decision=matches_trust resolution=allow_match
+  providerArn: "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  aud: "sts.amazonaws.com"
+  sub: "repo:ghostid-lab/experimental:ref:refs/heads/main"
+  finding: Concrete static counterexample to the supplied approval contract.
+  roleArn (declared): "arn:aws:iam::123456789012:role/production-deploy"
+  contract "/approvedIdentities": No exact approved providerArn AND aud AND sub tuple matched.
+  allowed_by: policy "/Statement/0"
+  policy "/Statement/0": effect=Allow match=true; provider and all clauses (AND)
+    providerArn: policy "/Statement/0/Principal/Federated" value="arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" match=true
+    aud StringEquals: policy "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:aud" value="sts.amazonaws.com" match=true
+    sub StringLike: policy "/Statement/0/Condition/StringLike/token.actions.githubusercontent.com:sub" value="repo:ghostid-lab/*:ref:refs/heads/main" match=true
+  deny precedence: allow_match confirms no matching Deny overrides admission.

@@ -12,6 +12,7 @@ import (
 	"github.com/changkevin51/ghostid/internal/check"
 	"github.com/changkevin51/ghostid/internal/generate"
 	"github.com/changkevin51/ghostid/internal/policy"
+	"github.com/changkevin51/ghostid/internal/report"
 )
 
 const (
@@ -28,9 +29,10 @@ Exit codes: 0 supported evaluation (match or non-match), 2 indeterminate,
 3 input or execution error.
 `
 
-const checkUsage = `usage: ghostid check --policy <path> --contract <path> --identities <path> --role <role-arn>
+const checkUsage = `usage: ghostid check --policy <path> --contract <path> --identities <path> --role <role-arn> [--format json|text]
 
 Checks supplied candidates against an exact approval contract for one role.
+Output format: json (default) or text.
 Exit codes: 0 no violations among supplied candidates, 1 violations found,
 2 indeterminate (known violations retained), 3 input or execution error.
 `
@@ -109,10 +111,15 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	contractPath := fs.String("contract", "", "path to the approval contract JSON file")
 	identitiesPath := fs.String("identities", "", "path to the supplied candidates JSON file")
 	role := fs.String("role", "", "declared target IAM role ARN")
+	format := fs.String("format", "json", "output format: json or text")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
 		}
+		return exitError
+	}
+	if *format != "json" && *format != "text" {
+		fmt.Fprintf(stderr, "ghostid: unknown check format %+q (expected json or text)\n%s", *format, checkUsage)
 		return exitError
 	}
 	if *policyPath == "" || *contractPath == "" || *identitiesPath == "" || *role == "" || fs.NArg() > 0 {
@@ -139,7 +146,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	res := check.Evaluate(p, c, candidates)
-	if !writeResult(res, stdout, stderr) {
+	if !writeCheck(p, res, report.Sources{Policy: *policyPath, Contract: *contractPath, Identities: *identitiesPath}, *format, stdout, stderr) {
 		return exitError
 	}
 	switch res.Status {
@@ -150,6 +157,26 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	default:
 		return exitOK
 	}
+}
+
+func writeCheck(p policy.Policy, r check.Result, sources report.Sources, format string, stdout, stderr io.Writer) bool {
+	if format == "json" {
+		return writeResult(r, stdout, stderr)
+	}
+	data, err := report.CheckText(p, r, sources)
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: report: %v\n", err)
+		return false
+	}
+	n, err := stdout.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "ghostid: write result: %v\n", err)
+		return false
+	}
+	return true
 }
 
 func runGenerate(args []string, stdout, stderr io.Writer) int {

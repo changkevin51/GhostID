@@ -146,6 +146,11 @@ repository/context locations. Check keeps `supplied_candidates` scope, its
 existing schema and all deny/Unicode completeness behavior. Accepted Unicode
 contexts are retained even when a later wildcard evaluation is indeterminate.
 
+Add `--format text` to check a saved array with readable counterexample, denial,
+and unsupported evidence. Candidate references still name this saved file.
+[Reporting examples](reporting.md) show both formats with the same generated
+six-context and Unicode arrays; generation output remains JSON only.
+
 ## Credential-free demonstration
 
 Use the same six-row output and production-main contract for these comparisons:
