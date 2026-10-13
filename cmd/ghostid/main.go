@@ -49,10 +49,12 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage+"\n"+checkUsage+"\n"+generateUsage+"\n"+checkPlanUsage)
+		fmt.Fprint(stderr, usage+"\n"+checkUsage+"\n"+generateUsage+"\n"+checkPlanUsage+"\n"+diffUsage)
 		return exitError
 	}
 	switch args[0] {
+	case "diff":
+		return runDiff(args[1:], stdout, stderr)
 	case "check-plan":
 		return runCheckPlan(args[1:], stdout, stderr)
 	case "generate":
@@ -61,10 +63,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheck(args[1:], stdout, stderr)
 	case "eval":
 	case "-h", "-help", "--help", "help":
-		fmt.Fprint(stderr, usage+"\n"+checkUsage+"\n"+generateUsage+"\n"+checkPlanUsage)
+		fmt.Fprint(stderr, usage+"\n"+checkUsage+"\n"+generateUsage+"\n"+checkPlanUsage+"\n"+diffUsage)
 		return exitOK
 	default:
-		fmt.Fprintf(stderr, "ghostid: unknown command %q\n%s", args[0], usage+"\n"+checkUsage+"\n"+generateUsage+"\n"+checkPlanUsage)
+		fmt.Fprintf(stderr, "ghostid: unknown command %q\n%s", args[0], usage+"\n"+checkUsage+"\n"+generateUsage+"\n"+checkPlanUsage+"\n"+diffUsage)
 		return exitError
 	}
 

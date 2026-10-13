@@ -1,5 +1,10 @@
 # Readable counterexample reports (Block 7)
 
+Block 9's [diff reports](diff.md) add a regression summary and transition rows,
+then reuse this complete renderer separately for before and after policy
+evidence. Their policy pointer spaces stay distinct. Existing check text and
+JSON bytes are unchanged.
+
 ```text
 ghostid check --policy <path> --contract <path> --identities <path> --role <role-arn> [--format json|text]
 ```

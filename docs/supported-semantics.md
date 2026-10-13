@@ -1,4 +1,8 @@
-# Supported semantics (Blocks 1–8)
+# Supported semantics (Blocks 1–9)
+
+Block 9's [raw policy comparison](diff.md) evaluates this same subset twice
+under fixed approval and candidates. It adds no IAM semantics or universal
+policy-relationship proof; unsupported outcomes remain indeterminate transitions.
 
 `ghostid eval` answers one narrow question:
 

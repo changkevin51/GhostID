@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 8.** `eval` evaluates one supplied context against the supported
+**Status: Block 9.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -16,7 +16,10 @@ formats and branch, tag, environment and pull request contexts. `check --format 
 explains concrete static counterexamples, matching Denies, and incomplete rows
 using recorded evidence and original policy values. `check-plan` extracts one
 selected proposed IAM role's trust policy from an exported Terraform saved plan
-and runs the same checker. AWS verification remains future work.
+and runs the same checker. `diff` compares two raw policies under one fixed
+contract and candidate set, reporting added/removed access and new, persistent,
+or resolved violations. Its regression exit 1 concerns new violations only.
+AWS verification remains future work.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -39,6 +42,7 @@ ghostid eval --policy <trust-policy.json> --identity <identity.json>
 ghostid check --policy <trust-policy.json> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
 ghostid generate --inventory <inventory.json>
 ghostid check-plan --plan <terraform-plan.json> --resource <exact-address> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
+ghostid diff --before-policy <before.json> --after-policy <after.json> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
 ```
 
 An identity context is a synthetic JSON object. It is not a JWT:
@@ -311,6 +315,40 @@ These plan fixtures are labeled synthetic offline examples, not actual exports.
 See [docs/terraform-plans.md](docs/terraform-plans.md) for classifications, the
 exact schema, role-binding limits, safe saved-plan export, and both-format demos.
 
+## Compare policy regressions
+
+`diff` checks both policies against the same fully validated contract and
+candidate occurrences. Both complete check results remain in its versioned JSON,
+while text leads with transitions and separately labeled before/after evidence.
+Unknown outcomes prevent a definitive transition, even for identical policies.
+
+```powershell
+$role = 'arn:aws:iam::123456789012:role/production-deploy'
+$contract = 'testdata/contracts/prod-main.json'
+$candidates = 'testdata/candidates/prod-and-experimental.json'
+
+# Experimental gains access outside the fixed contract; exit 1.
+.\bin\ghostid.exe diff --before-policy testdata/policies/prod-main.json `
+    --after-policy testdata/policies/org-wildcard-stringlike.json `
+    --contract $contract --identities $candidates --role $role --format text
+$diffExit = $LASTEXITCODE
+$diffExit
+
+# Existing violation is persistent; no new violation, exit 0.
+.\bin\ghostid.exe diff --before-policy testdata/policies/org-wildcard-stringlike.json `
+    --after-policy testdata/policies/org-wildcard-stringlike.json `
+    --contract $contract --identities $candidates --role $role
+$diffExit = $LASTEXITCODE
+$diffExit
+```
+
+The second command retains the after policy's definite violation. Exit 0 is a
+regression conclusion and does not establish after-policy compliance. Approved
+access losses are informational under the upper-bound contract. Duplicates stay
+separate; every comparison is limited to supplied candidates.
+See [docs/diff.md](docs/diff.md) for transitions, schemas, source spaces, and
+six-context/Unicode demos in both formats and on both platforms.
+
 ## Exit codes
 
 | Code | `eval` | `check` | `generate` |
@@ -324,7 +362,11 @@ exact schema, role-binding limits, safe saved-plan export, and both-format demos
 incompleteness taking precedence over known violations. Selection/binding errors
 are exit 3 with no report. It covers one proposed resource, not the whole plan.
 
-Results go to stdout as JSON by default. `check` and `check-plan` support
+`diff` exits 0 for no new violations, 1 for new definite violations, 2 for any
+indeterminate transition with known findings retained, and 3 for input, binding,
+execution or reporting errors. Persistent violations do not trigger its exit 1.
+
+Results go to stdout as JSON by default. `check`, `check-plan` and `diff` support
 `--format text`; format selection does not change verdicts or exit codes.
 Diagnostics go to stderr.
 
@@ -342,6 +384,8 @@ Diagnostics go to stderr.
   for a supplied tuple, unverified against AWS. A clean check says only that no
   violations were found among supplied candidates; it is not a global safety
   claim or an exhaustive search.
+- A diff identifies changes under fixed intent and a fixed finite candidate set.
+  It does not prove either policy globally broader, narrower, equivalent or safe.
 
 The exact supported subset, the classification rules and their limits are in
 [docs/supported-semantics.md](docs/supported-semantics.md).

@@ -1,5 +1,9 @@
 # Selected Terraform plan roles (Block 8)
 
+Block 9 adds [diff](diff.md) for two explicitly supplied raw trust policies.
+It is independent of this adapter and adds no diff-plan or Terraform lifecycle
+comparison. This command's extraction, envelope, binding, and exits stay unchanged.
+
 ```text
 ghostid check-plan --plan <path> --resource <exact-address> --contract <path> --identities <path> --role <role-arn> [--format json|text]
 ```

@@ -1,5 +1,9 @@
 # Offline context inventories (Block 6)
 
+[Diff](diff.md) accepts the same saved generated array for both raw policies.
+Generation rules stay unchanged; diff retains every supplied occurrence and
+does not reconcile separate inventories or automatically generate candidates.
+
 ```text
 ghostid generate --inventory <path>
 ```

@@ -1,5 +1,10 @@
 # Exact approval contracts (Block 5)
 
+Block 9's [policy comparison](diff.md) holds this contract and candidate array
+fixed on both sides. Its exit 1 concerns newly introduced violations; persistent
+violations can remain in the after check while diff exits 0. Existing check
+classification, output, and compliance verdict are unchanged.
+
 `ghostid check` compares a supported trust policy with explicit organizational
 intent for one declared role and a nonempty list of supplied candidates:
 
