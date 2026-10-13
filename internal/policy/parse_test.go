@@ -34,7 +34,7 @@ func TestPolicyErrors(t *testing.T) {
 		{"sub object", doc(sid, effect, principal, action, seWith(pair(KA, A), raw(KS, `{"value":"x"}`)))},
 		{"invalid utf-8 in sub", trust(P, A, "repo:ghostid-lab/\xff:ref:refs/heads/main")},
 		{"nesting too deep", doc(canonical, raw("Resource", strings.Repeat("[", 70)+strings.Repeat("]", 70)))},
-		{"type error wins over unsupported", doc(raw("Sid", "5"), pair("Effect", "Deny"), principal, action, cond)},
+		{"type error wins over unsupported", doc(raw("Sid", "5"), pair("Effect", "deny"), principal, action, cond)},
 		{"stringlike string", doc(sid, effect, principal, action, obj("Condition", pair("StringLike", "x")))},
 		{"stringlike array", doc(sid, effect, principal, action, obj("Condition", raw("StringLike", "[]")))},
 		{"stringlike number", doc(sid, effect, principal, action, obj("Condition", raw("StringLike", "1")))},

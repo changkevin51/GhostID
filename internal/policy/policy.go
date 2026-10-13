@@ -17,6 +17,8 @@ const (
 	githubProvider = "oidc-provider/token.actions.githubusercontent.com"
 	opEquals       = "StringEquals"
 	opLike         = "StringLike"
+	effectAllow    = "Allow"
+	effectDeny     = "Deny"
 )
 
 var claimFields = map[string]string{keyAud: "aud", keySub: "sub"}
@@ -37,6 +39,7 @@ type Clause struct {
 
 type Statement struct {
 	Pointer         string
+	Effect          string
 	Provider        string
 	ProviderPointer string
 	Clauses         []Clause
@@ -156,8 +159,10 @@ func (c *checker) statement(m map[string]any, base string) error {
 			s, ok := v.(string)
 			if !ok {
 				err = typeErr(at, "string", v)
-			} else if s != "Allow" {
-				c.unsupported(at, "Effect %q is not supported; only \"Allow\"", s)
+			} else if s != effectAllow && s != effectDeny {
+				c.unsupported(at, "Effect %q is not supported; only \"Allow\" or \"Deny\"", s)
+			} else {
+				st.Effect = s
 			}
 		case "Principal":
 			err = c.principal(v, at, &st)

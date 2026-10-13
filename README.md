@@ -4,14 +4,14 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 3.** The current command takes one trust policy and one supplied
+**Status: Block 4.** The current command takes one trust policy and one supplied
 identity context, and reports whether that context matches a narrowly supported
 trust-policy subset, including combined `StringEquals` and `StringLike` clauses
-on GitHub `aud` and `sub`, alternative condition values, and multiple Allow
+on GitHub `aud` and `sub`, alternative condition values, and multiple Allow/Deny
 statements. Statement objects and singleton Action/Federated arrays are also
-supported. Deny remains indeterminate. Authorization contracts, identity
-generation and AWS verification are planned for later blocks and are not
-implemented.
+supported. Matching Deny statements override matching Allows. Authorization
+contracts, identity generation and AWS verification are planned for later
+blocks and are not implemented.
 
 It uses only the Go standard library and needs no network access or credentials.
 
@@ -83,7 +83,9 @@ Example output for the second command:
     { "field": "providerArn", "pointer": "/Statement/0/Principal/Federated", "match": true },
     { "field": "aud", "operator": "StringEquals", "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:aud", "match": true },
     { "field": "sub", "operator": "StringEquals", "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub", "match": false }
-  ]
+  ],
+  "resolution": "no_allow_match",
+  "effect": "Allow"
 }
 ```
 
@@ -102,8 +104,9 @@ non-ASCII wildcard cases are `indeterminate` with no checks.
 ## Alternatives and multiple statements
 
 Values inside one condition array are alternatives (OR). Distinct condition
-clauses combine with AND. Allow statements combine with OR, with each statement
-checking its own provider, audience, and subject.
+clauses combine with AND. Each statement checks its own provider, audience, and
+subject. A matching Deny overrides every Allow; otherwise any matching Allow
+admits the context.
 
 ```sh
 # One allowed subject rejects release: does_not_match_trust, exit 0
@@ -118,8 +121,10 @@ checking its own provider, audience, and subject.
 # Mixing the audience from one statement with the subject from another fails
 ./bin/ghostid eval --policy testdata/policies/cross-statement-audiences.json --identity testdata/identities/experimental-main.json; echo $?
 
-# A matching Allow plus a Deny or unsupported statement: indeterminate, exit 2
+# A matching Allow plus a matching Deny: explicit_deny, exit 0
 ./bin/ghostid eval --policy testdata/policies/allow-plus-deny.json --identity testdata/identities/prod-main.json; echo $?
+
+# A matching Allow plus unsupported semantics: indeterminate, exit 2
 ./bin/ghostid eval --policy testdata/policies/allow-plus-unsupported.json --identity testdata/identities/prod-main.json; echo $?
 ```
 
@@ -140,7 +145,7 @@ original alternative indices:
 ```
 
 One statement retains the flat `statement` and `checks` fields. Multiple
-statements instead use `statements`, with a `statement` pointer, `match`, and
+statements instead use `statements`, with a `statement` pointer, `effect`, `match`, and
 complete `checks` for each group. The experimental example reports Statement 0
 as false and Statement 1 as true; the top-level decision is `matches_trust`.
 All groups and alternatives appear in source order, including failed and
@@ -148,14 +153,56 @@ duplicate alternatives. Scalar checks omit `alternatives`.
 
 The entire policy and every recognized wildcard alternative must be supported
 before a decision is made. A matching alternative or statement cannot hide a
-variable, malformed item, Deny, or non-ASCII wildcard case elsewhere.
-Indeterminate results omit both `checks` and grouped `statements`.
+variable, malformed item, unsupported Deny, or non-ASCII wildcard case elsewhere.
+Indeterminate results omit checks, groups, and definitive Effect/resolution metadata.
+
+## Explicit Deny and resolution
+
+A Deny uses the same supported provider, action and complete audience/subject
+conditions as an Allow. Its conditions match normally; they are not inverted.
+
+| Resolution | Decision | Meaning |
+|---|---|---|
+| `explicit_deny` | `does_not_match_trust` | at least one Deny matches |
+| `allow_match` | `matches_trust` | an Allow matches and no Deny matches |
+| `no_allow_match` | `does_not_match_trust` | neither effect matches |
+
+Every supported result includes `resolution`. Single-statement results add
+top-level `effect`; grouped results label each statement's effect. Explicit
+denial adds `denied_by` with every matching Deny's source pointer, including
+duplicates at separate locations. All statement evidence remains visible,
+including matching Allows overridden by a Deny. A statement's `match` describes
+applicability, so every check in a matching Deny can be true even though the
+policy decision is negative. A Deny-only policy is supported and cannot admit a
+context by itself.
+
+```sh
+# Experimental matches the broad Allow, but the exact Deny overrides it
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Production still matches the Allow: allow_match, exit 0
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental.json --identity testdata/identities/prod-main.json; echo $?
+
+# Reversing the statements preserves the decision: explicit_deny, exit 0
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental-reversed.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Another organization matches neither statement: no_allow_match, exit 0
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental.json --identity testdata/identities/other-org-main.json; echo $?
+
+# Unsupported Deny condition prevents a resolution: indeterminate, exit 2
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental-unsupported.json --identity testdata/identities/experimental-main.json; echo $?
+```
+
+The first command reports `denied_by: ["/Statement/1"]`; the reversed policy
+reports `["/Statement/0"]`. Both retain a matching Allow in grouped evidence.
+Incomplete Denies, unconditional Denies and negative operators remain outside
+the supported subset. Policy and Unicode support checks precede resolution.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Supported evaluation completed (`matches_trust` or `does_not_match_trust`) |
+| 0 | Supported evaluation completed, including explicit denial or no matching Allow |
 | 2 | `indeterminate`: the policy or a supplied wildcard value is outside the supported subset |
 | 3 | Input or execution error: malformed JSON, duplicate keys, invalid types, missing fields, unreadable files, bad arguments |
 
@@ -166,8 +213,9 @@ Results always go to stdout as JSON. Diagnostics always go to stderr.
 - `matches_trust` is a trust-policy match for the one supplied context. It is
   potential access only. It does not prove that a GitHub job can obtain that
   context, that AWS role assumption succeeds, or that any resource is reachable.
-- `does_not_match_trust` covers only the supplied context. Other identities may
-  still match.
+- `does_not_match_trust` covers only the supplied context, with `resolution`
+  distinguishing explicit denial from no matching Allow. Other identities may
+  still be admitted.
 - Matching a broad pattern does not enumerate the identities it admits.
 - `indeterminate` is neither safe nor vulnerable. No decision was made.
 

@@ -106,6 +106,7 @@ func TestDecisions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := evaluate(t, tt.policy, tt.identity)
+			requireAllowResolution(t, r, tt.want, true)
 			if r.Decision != tt.want {
 				t.Fatalf("decision = %q, want %q (%+v)", r.Decision, tt.want, r)
 			}
@@ -188,6 +189,7 @@ func TestConditionLayouts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := evaluate(t, doc(sid, effect, principal, action, tt.condition), tt.identity)
+			requireAllowResolution(t, r, tt.want, true)
 			wantChecks := append([]Check{{Field: "providerArn", Pointer: B + "/Principal/Federated", Match: tt.providerMatch}}, tt.checks...)
 			if r.Decision != tt.want || r.Scope != "supplied_identity" || r.Statement != B || r.Unsupported != nil {
 				t.Errorf("result = %+v, want supported decision %q", r, tt.want)
@@ -206,7 +208,6 @@ func TestIndeterminate(t *testing.T) {
 	const otherRepo = "repo:ghostid-lab/experimental:ref:refs/heads/main"
 	const unicodeBranch = "repo:ghostid-lab/production-deploy:ref:refs/heads/déploiement"
 	seAud := obj("StringEquals", pair(KA, A))
-	split := obj("Condition", seAud, stringLike)
 	unicodeContext := obj("Condition", seAud, obj("StringLike", pair(KS, "repo:ghostid-lab/production-deploy:ref:refs/heads/*")))
 	type testCase struct {
 		name     string
@@ -216,10 +217,6 @@ func TestIndeterminate(t *testing.T) {
 		noStmt   bool
 	}
 	tests := []testCase{
-		{"deny", doc(sid, pair("Effect", "Deny"), principal, action, cond), "",
-			[]string{B + "/Effect"}, false},
-		{"deny with mismatching sub", doc(sid, pair("Effect", "Deny"), principal, action, cond), ident(P, A, otherRepo),
-			[]string{B + "/Effect"}, false},
 		{"extra condition key", doc(sid, effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A), pair(KS, S), pair("token.actions.githubusercontent.com:repository_owner_id", "123456")))), "",
 			[]string{SE + "/token.actions.githubusercontent.com:repository_owner_id"}, false},
 		{"extra condition operator", doc(sid, effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A), pair(KS, S)), obj("StringNotEquals", pair(KS, "repo:ghostid-lab/production-deploy:ref:refs/heads/dev")))), "",
@@ -273,7 +270,7 @@ func TestIndeterminate(t *testing.T) {
 		{"empty statement array", `{"Version":"2012-10-17","Statement":[]}`, "",
 			[]string{"/Statement"}, true},
 		{"multiple issues sorted", multiIssue, "",
-			[]string{"/Id", C + "/StringNotLike", B + "/Effect", B + "/Resource"}, false},
+			[]string{"/Id", C + "/StringNotLike", B + "/Resource"}, false},
 		{"N8 operator case variant", doc(sid, effect, principal, action, obj("Condition", seAud, obj("stringlike", pair(KS, ORG)))), "", []string{C, C + "/stringlike"}, false},
 		{"N9 empty like", doc(sid, effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A), pair(KS, S)), obj("StringLike"))), "", []string{SL}, false},
 		{"N10 empty equals", doc(sid, effect, principal, action, obj("Condition", obj("StringEquals"), obj("StringLike", pair(KA, A), pair(KS, ORG)))), "", []string{SE}, false},
@@ -286,7 +283,6 @@ func TestIndeterminate(t *testing.T) {
 		{"N18 like key case variant", doc(sid, effect, principal, action, obj("Condition", seAud, obj("StringLike", pair("token.actions.githubusercontent.com:SUB", ORG)))), "", []string{C, SL + "/token.actions.githubusercontent.com:SUB"}, false},
 		{"N19 unsupported wins over match", doc(sid, effect, principal, action, obj("Condition", seAud, stringLike, stringNotLike)), ident(P, A, EXP), []string{C + "/StringNotLike"}, false},
 		{"N20 unsupported wins over mismatch", doc(sid, effect, principal, action, obj("Condition", seAud, stringLike, stringNotLike)), ident(P, A, "repo:other-org/experimental:ref:refs/heads/main"), []string{C + "/StringNotLike"}, false},
-		{"N21 deny with split clauses", doc(sid, pair("Effect", "Deny"), principal, action, split), "", []string{B + "/Effect"}, false},
 		{"N23 non-ASCII wildcard pattern", doc(sid, effect, principal, action, obj("Condition", seAud, obj("StringLike", pair(KS, "repo:ghostid-lab/dé*")))), "", []string{SL + "/" + KS}, false},
 		{"N24 non-ASCII wildcard context", doc(sid, effect, principal, action, unicodeContext), ident(P, A, unicodeBranch), []string{SL + "/" + KS}, false},
 		{"N25 Unicode wins over wrong provider", doc(sid, effect, principal, action, unicodeContext), ident("arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", A, unicodeBranch), []string{SL + "/" + KS}, false},
@@ -318,6 +314,7 @@ func TestIndeterminate(t *testing.T) {
 			if tt.noStmt {
 				wantStmt = ""
 			}
+			requireUnsupported(t, r, wantStmt, tt.want)
 			if r.Scope != "supplied_identity" || r.Statement != wantStmt || r.Checks != nil {
 				t.Errorf("scope/statement/checks = %q/%q/%v, want statement %q", r.Scope, r.Statement, r.Checks, wantStmt)
 			}

@@ -77,6 +77,7 @@ type checkOutput struct {
 
 type statementOutput struct {
 	Statement string        `json:"statement"`
+	Effect    string        `json:"effect"`
 	Match     bool          `json:"match"`
 	Checks    []checkOutput `json:"checks"`
 }
@@ -92,6 +93,9 @@ type output struct {
 		Pointer string `json:"pointer"`
 		Reason  string `json:"reason"`
 	} `json:"unsupported"`
+	Resolution string   `json:"resolution"`
+	Effect     string   `json:"effect"`
+	DeniedBy   []string `json:"denied_by"`
 }
 
 func parseOutput(t *testing.T, stdout string) output {
@@ -107,6 +111,29 @@ func parseOutput(t *testing.T, stdout string) output {
 	}
 	if o.Scope != "supplied_identity" || o.Reason == "" {
 		t.Errorf("scope = %q, reason = %q", o.Scope, o.Reason)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if o.Decision == "indeterminate" {
+		for _, field := range []string{"resolution", "effect", "denied_by", "checks", "statements"} {
+			if _, present := wire[field]; present {
+				t.Errorf("indeterminate contains %s", field)
+			}
+		}
+	} else {
+		if o.Resolution != "allow_match" && o.Resolution != "explicit_deny" && o.Resolution != "no_allow_match" {
+			t.Errorf("resolution = %q", o.Resolution)
+		}
+		if (o.Checks != nil) == (o.Statements != nil) {
+			t.Error("flat and grouped evidence must be mutually exclusive")
+		}
+		for field, want := range map[string]bool{"resolution": true, "effect": o.Checks != nil, "denied_by": o.Resolution == "explicit_deny"} {
+			if _, present := wire[field]; present != want {
+				t.Errorf("field %s present = %v, want %v", field, present, want)
+			}
+		}
 	}
 	return o
 }
@@ -155,6 +182,13 @@ func TestSupportedEvaluations(t *testing.T) {
 				t.Fatalf("exit = %d, stderr = %q", code, stderr)
 			}
 			o := parseOutput(t, stdout)
+			wantResolution := "no_allow_match"
+			if tt.decision == "matches_trust" {
+				wantResolution = "allow_match"
+			}
+			if o.Resolution != wantResolution || o.Effect != "Allow" || o.DeniedBy != nil {
+				t.Errorf("resolution/effect/denied_by = %q/%q/%q", o.Resolution, o.Effect, o.DeniedBy)
+			}
 			if o.Decision != tt.decision || o.Statement != stmt || o.Statements != nil || o.Unsupported != nil {
 				t.Errorf("decision/statement/unsupported = %q/%q/%v", o.Decision, o.Statement, o.Unsupported)
 			}
@@ -284,10 +318,9 @@ func TestBlock3Evaluations(t *testing.T) {
 		{"first value", "prod-main-release.json", "prod-main.json", "matches_trust", stmt, first, nil, nil},
 		{"later value", "prod-main-release.json", "prod-release.json", "matches_trust", stmt, later, nil, nil},
 		{"no value", "prod-main-release.json", "prod-feature.json", "does_not_match_trust", stmt, none, nil, nil},
-		{"later statement", "prod-or-experimental.json", "experimental-main.json", "matches_trust", "", nil, []statementOutput{{"/Statement/0", false, expectedChecks("/Statement/0", true, true, false)}, {"/Statement/1", true, expectedChecks("/Statement/1", true, true, true)}}, nil},
-		{"first statement", "prod-or-experimental.json", "prod-main.json", "matches_trust", "", nil, []statementOutput{{"/Statement/0", true, expectedChecks("/Statement/0", true, true, true)}, {"/Statement/1", false, expectedChecks("/Statement/1", true, true, false)}}, nil},
-		{"cross-statement mixture", "cross-statement-audiences.json", "experimental-main.json", "does_not_match_trust", "", nil, []statementOutput{{"/Statement/0", false, expectedChecks("/Statement/0", true, true, false)}, {"/Statement/1", false, expectedChecks("/Statement/1", true, false, true)}}, nil},
-		{"deny later", "allow-plus-deny.json", "prod-main.json", "indeterminate", "", nil, nil, []string{"/Statement/1/Effect"}},
+		{"later statement", "prod-or-experimental.json", "experimental-main.json", "matches_trust", "", nil, []statementOutput{{Statement: "/Statement/0", Effect: "Allow", Match: false, Checks: expectedChecks("/Statement/0", true, true, false)}, {Statement: "/Statement/1", Effect: "Allow", Match: true, Checks: expectedChecks("/Statement/1", true, true, true)}}, nil},
+		{"first statement", "prod-or-experimental.json", "prod-main.json", "matches_trust", "", nil, []statementOutput{{Statement: "/Statement/0", Effect: "Allow", Match: true, Checks: expectedChecks("/Statement/0", true, true, true)}, {Statement: "/Statement/1", Effect: "Allow", Match: false, Checks: expectedChecks("/Statement/1", true, true, false)}}, nil},
+		{"cross-statement mixture", "cross-statement-audiences.json", "experimental-main.json", "does_not_match_trust", "", nil, []statementOutput{{Statement: "/Statement/0", Effect: "Allow", Match: false, Checks: expectedChecks("/Statement/0", true, true, false)}, {Statement: "/Statement/1", Effect: "Allow", Match: false, Checks: expectedChecks("/Statement/1", true, false, true)}}, nil},
 		{"unsupported later", "allow-plus-unsupported.json", "prod-main.json", "indeterminate", "", nil, nil, []string{"/Statement/1/Condition/StringNotLike"}},
 		{"normalized single", "normalized-single.json", "prod-main.json", "matches_trust", "/Statement", normalized, nil, nil},
 	}
@@ -305,6 +338,19 @@ func TestBlock3Evaluations(t *testing.T) {
 			o := parseOutput(t, stdout)
 			if o.Decision != tt.decision || o.Statement != tt.statement || !reflect.DeepEqual(o.Checks, tt.checks) || !reflect.DeepEqual(o.Statements, tt.groups) {
 				t.Errorf("output = %+v, want %s, checks %+v, groups %+v", o, tt.decision, tt.checks, tt.groups)
+			}
+			wantResolution, wantEffect := "", ""
+			if tt.decision != "indeterminate" {
+				wantResolution = "no_allow_match"
+				if tt.decision == "matches_trust" {
+					wantResolution = "allow_match"
+				}
+				if tt.statement != "" {
+					wantEffect = "Allow"
+				}
+			}
+			if o.Resolution != wantResolution || o.Effect != wantEffect || o.DeniedBy != nil {
+				t.Errorf("resolution/effect/denied_by = %q/%q/%q", o.Resolution, o.Effect, o.DeniedBy)
 			}
 			var issues []string
 			for _, issue := range o.Unsupported {
@@ -330,5 +376,110 @@ func TestBlock3Evaluations(t *testing.T) {
 				t.Error("repeated output changed")
 			}
 		})
+	}
+}
+
+func TestBlock4Evaluations(t *testing.T) {
+	const s0, s1 = "/Statement/0", "/Statement/1"
+	allowChecks := func(base string, sub bool) []checkOutput {
+		checks := expectedChecks(base, true, true, sub)
+		checks[2].Operator = "StringLike"
+		checks[2].Pointer = base + "/Condition/StringLike/token.actions.githubusercontent.com:sub"
+		return checks
+	}
+	tests := []struct {
+		name, policy, identity, decision, resolution, effect, statement string
+		denied                                                          []string
+		checks                                                          []checkOutput
+		groups                                                          []statementOutput
+		issues                                                          []string
+	}{
+		{"experimental denied", "org-main-except-experimental.json", "experimental-main.json", "does_not_match_trust", "explicit_deny", "", "", []string{s1}, nil, []statementOutput{
+			{Statement: s0, Effect: "Allow", Match: true, Checks: allowChecks(s0, true)}, {Statement: s1, Effect: "Deny", Match: true, Checks: expectedChecks(s1, true, true, true)}}, nil},
+		{"production admitted", "org-main-except-experimental.json", "prod-main.json", "matches_trust", "allow_match", "", "", nil, nil, []statementOutput{
+			{Statement: s0, Effect: "Allow", Match: true, Checks: allowChecks(s0, true)}, {Statement: s1, Effect: "Deny", Match: false, Checks: expectedChecks(s1, true, true, false)}}, nil},
+		{"experimental reversed", "org-main-except-experimental-reversed.json", "experimental-main.json", "does_not_match_trust", "explicit_deny", "", "", []string{s0}, nil, []statementOutput{
+			{Statement: s0, Effect: "Deny", Match: true, Checks: expectedChecks(s0, true, true, true)}, {Statement: s1, Effect: "Allow", Match: true, Checks: allowChecks(s1, true)}}, nil},
+		{"production reversed", "org-main-except-experimental-reversed.json", "prod-main.json", "matches_trust", "allow_match", "", "", nil, nil, []statementOutput{
+			{Statement: s0, Effect: "Deny", Match: false, Checks: expectedChecks(s0, true, true, false)}, {Statement: s1, Effect: "Allow", Match: true, Checks: allowChecks(s1, true)}}, nil},
+		{"unrelated organization", "org-main-except-experimental.json", "other-org-main.json", "does_not_match_trust", "no_allow_match", "", "", nil, nil, []statementOutput{
+			{Statement: s0, Effect: "Allow", Match: false, Checks: allowChecks(s0, false)}, {Statement: s1, Effect: "Deny", Match: false, Checks: expectedChecks(s1, true, true, false)}}, nil},
+		{"single deny matches", "deny-experimental.json", "experimental-main.json", "does_not_match_trust", "explicit_deny", "Deny", "/Statement", []string{"/Statement"}, expectedChecks("/Statement", true, true, true), nil, nil},
+		{"single deny misses", "deny-experimental.json", "prod-main.json", "does_not_match_trust", "no_allow_match", "Deny", "/Statement", nil, expectedChecks("/Statement", true, true, false), nil, nil},
+		{"Block 3 deny fixture", "allow-plus-deny.json", "prod-main.json", "does_not_match_trust", "explicit_deny", "", "", []string{s1}, nil, []statementOutput{
+			{Statement: s0, Effect: "Allow", Match: true, Checks: expectedChecks(s0, true, true, true)}, {Statement: s1, Effect: "Deny", Match: true, Checks: expectedChecks(s1, true, true, true)}}, nil},
+		{"allow plus unsupported deny", "org-main-except-experimental-unsupported.json", "experimental-main.json", "indeterminate", "", "", "", nil, nil, nil, []string{s1 + "/Condition/StringNotLike"}},
+		{"deny plus unsupported", "deny-plus-unsupported.json", "experimental-main.json", "indeterminate", "", "", "", nil, nil, nil, []string{s1 + "/Condition/StringNotLike"}},
+		{"mixed Unicode context", "org-main-except-experimental.json", "prod-unicode-branch.json", "indeterminate", "", "", "", nil, nil, nil, []string{s0 + "/Condition/StringLike/token.actions.githubusercontent.com:sub"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := []string{"eval", "--policy", fixture("policies", tt.policy), "--identity", fixture("identities", tt.identity)}
+			stdout, stderr, code := ghostid(t, args...)
+			wantCode := 0
+			if tt.decision == "indeterminate" {
+				wantCode = 2
+			}
+			if code != wantCode || stderr != "" {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			o := parseOutput(t, stdout)
+			if o.Decision != tt.decision || o.Resolution != tt.resolution || o.Effect != tt.effect || !reflect.DeepEqual(o.DeniedBy, tt.denied) {
+				t.Errorf("decision/resolution = %s/%s, effect = %q, denied_by = %q; want %s/%s, %q, %q", o.Decision, o.Resolution, o.Effect, o.DeniedBy, tt.decision, tt.resolution, tt.effect, tt.denied)
+			}
+			if o.Statement != tt.statement || !reflect.DeepEqual(o.Checks, tt.checks) || !reflect.DeepEqual(o.Statements, tt.groups) {
+				t.Errorf("evidence = %+v, want checks %+v, groups %+v", o, tt.checks, tt.groups)
+			}
+			var issues []string
+			for _, issue := range o.Unsupported {
+				issues = append(issues, issue.Pointer)
+				if issue.Reason == "" {
+					t.Error("empty issue reason")
+				}
+			}
+			if !slices.Equal(issues, tt.issues) {
+				t.Errorf("issues = %q, want %q", issues, tt.issues)
+			}
+			for i := 0; i < 2; i++ {
+				second, secondErr, secondCode := ghostid(t, args...)
+				if second != stdout || secondErr != "" || secondCode != wantCode {
+					t.Error("repeated output changed")
+				}
+			}
+		})
+	}
+}
+
+func TestEveryResponsibleDeny(t *testing.T) {
+	const prefix = `{"Effect":"Deny","Principal":{"Federated":"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":`
+	matching := prefix + `"repo:ghostid-lab/experimental:ref:refs/heads/main"}}}`
+	missing := prefix + `"repo:ghostid-lab/production-deploy:ref:refs/heads/main"}}}`
+	items := make([]string, 12)
+	for i := range items {
+		items[i] = missing
+	}
+	items[2], items[10] = matching, matching
+	path := filepath.Join(t.TempDir(), "denies.json")
+	if err := os.WriteFile(path, []byte(`{"Version":"2012-10-17","Statement":[`+strings.Join(items, ",")+`]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := ghostid(t, "eval", "--policy", path, "--identity", expIdentity)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr)
+	}
+	o := parseOutput(t, stdout)
+	if o.Decision != "does_not_match_trust" || o.Resolution != "explicit_deny" || o.Effect != "" || !reflect.DeepEqual(o.DeniedBy, []string{"/Statement/2", "/Statement/10"}) {
+		t.Fatalf("resolution = %+v", o)
+	}
+	pointers := []string{"/Statement/0", "/Statement/1", "/Statement/2", "/Statement/3", "/Statement/4", "/Statement/5", "/Statement/6", "/Statement/7", "/Statement/8", "/Statement/9", "/Statement/10", "/Statement/11"}
+	matches := []bool{false, false, true, false, false, false, false, false, false, false, true, false}
+	if o.Statement != "" || o.Checks != nil || o.Unsupported != nil || len(o.Statements) != 12 {
+		t.Fatalf("evidence = %+v", o)
+	}
+	for i, group := range o.Statements {
+		want := statementOutput{Statement: pointers[i], Effect: "Deny", Match: matches[i], Checks: expectedChecks(pointers[i], true, true, matches[i])}
+		if !reflect.DeepEqual(group, want) {
+			t.Errorf("group %d = %+v, want %+v", i, group, want)
+		}
 	}
 }

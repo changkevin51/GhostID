@@ -10,6 +10,14 @@ const (
 	Indeterminate     Decision = "indeterminate"
 )
 
+type Resolution string
+
+const (
+	AllowMatch   Resolution = "allow_match"
+	ExplicitDeny Resolution = "explicit_deny"
+	NoAllowMatch Resolution = "no_allow_match"
+)
+
 // Scope states what a Result covers: only the single supplied identity context.
 const Scope = "supplied_identity"
 
@@ -33,6 +41,7 @@ type Check struct {
 
 type StatementResult struct {
 	Statement string  `json:"statement"`
+	Effect    string  `json:"effect"`
 	Match     bool    `json:"match"`
 	Checks    []Check `json:"checks"`
 }
@@ -45,6 +54,9 @@ type Result struct {
 	Checks      []Check           `json:"checks,omitempty"`
 	Statements  []StatementResult `json:"statements,omitempty"`
 	Unsupported []Issue           `json:"unsupported,omitempty"`
+	Resolution  Resolution        `json:"resolution,omitempty"`
+	Effect      string            `json:"effect,omitempty"`
+	DeniedBy    []string          `json:"denied_by,omitempty"`
 }
 
 // Evaluate compares id against p. It makes a trust decision only when p is
@@ -66,37 +78,54 @@ func Evaluate(p Policy, id Identity) Result {
 		r.Unsupported = issues
 		return r
 	}
-	match := false
 	var reports []StatementResult
-	var matched []string
+	var allows, denies []string
 	for _, st := range p.Statements {
 		report := checkStatement(st, id)
 		reports = append(reports, report)
-		match = match || report.Match
 		if report.Match {
-			matched = append(matched, report.Statement)
+			if report.Effect == effectDeny {
+				denies = append(denies, report.Statement)
+			} else if report.Effect == effectAllow {
+				allows = append(allows, report.Statement)
+			}
 		}
 	}
-	r.Decision = DoesNotMatchTrust
-	if match {
-		r.Decision = MatchesTrust
-	}
+	r.Decision, r.Resolution = resolve(allows, denies)
+	r.DeniedBy = denies
+	r.Reason = "supplied context does not match any supported Allow statement (trust-policy match only; not verified against AWS)"
 	if len(reports) == 1 {
 		r.Checks = reports[0].Checks
-		r.Reason = singleReason(r.Checks)
+		r.Effect = reports[0].Effect
+		if r.Effect == effectAllow {
+			r.Reason = singleReason(r.Checks)
+		}
 	} else {
 		r.Statements = reports
-		r.Reason = "supplied context does not match any supported Allow statement (trust-policy match only; not verified against AWS)"
-		if match {
-			r.Reason = "supplied context matches Allow statement(s): " + strings.Join(matched, ", ") + " (trust-policy match only; not verified against AWS)"
+		if r.Resolution == AllowMatch {
+			r.Reason = "supplied context matches Allow statement(s): " + strings.Join(allows, ", ") + " (trust-policy match only; not verified against AWS)"
 		}
+	}
+	if r.Resolution == ExplicitDeny {
+		r.Reason = "supplied context is denied by matching Deny statement(s): " + strings.Join(denies, ", ") + " (trust-policy match only; not verified against AWS)"
 	}
 	return r
 }
 
+// resolve runs after complete support checks and statement evidence collection.
+func resolve(allows, denies []string) (Decision, Resolution) {
+	if len(denies) > 0 {
+		return DoesNotMatchTrust, ExplicitDeny
+	}
+	if len(allows) > 0 {
+		return MatchesTrust, AllowMatch
+	}
+	return DoesNotMatchTrust, NoAllowMatch
+}
+
 func checkStatement(st Statement, id Identity) StatementResult {
 	provider := Check{Field: "providerArn", Pointer: st.ProviderPointer, Match: id.ProviderArn == st.Provider}
-	r := StatementResult{Statement: st.Pointer, Match: provider.Match, Checks: []Check{provider}}
+	r := StatementResult{Statement: st.Pointer, Effect: st.Effect, Match: provider.Match, Checks: []Check{provider}}
 	for _, cl := range st.Clauses {
 		check := checkClause(cl, claim(id, cl.Field))
 		r.Checks = append(r.Checks, check)

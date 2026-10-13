@@ -1,4 +1,4 @@
-# Supported semantics (Blocks 1–3)
+# Supported semantics (Blocks 1–4)
 
 `ghostid eval` answers one narrow question:
 
@@ -36,7 +36,8 @@ Anything outside the subset is reported as `indeterminate`. It is never guessed.
   Every statement must independently meet the restrictions below. Object form
   retains `/Statement`; array items retain `/Statement/0`, `/Statement/1`, etc.
 - `Sid` is optional. If present it must be a string, and it does not affect the decision.
-- `Effect` is exactly `"Allow"`.
+- `Effect` is exactly the scalar string `"Allow"` or `"Deny"`, case-sensitive as
+  specified by the [AWS Effect element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_effect.html).
 - `Principal` is an object whose only key is `Federated`. The value is one string of
   the form `arn:<partition>:iam::<12-digit account>:oidc-provider/token.actions.githubusercontent.com`.
   A singleton array containing that string is also supported, with value pointer
@@ -102,27 +103,39 @@ statement's provider and condition clauses are compared:
   workflow are never extracted from it.
 - Values are not trimmed, percent-decoded or normalized.
 
-Each statement requires its own provider and every clause to match. Fully
-supported Allow statements combine with OR:
+Each statement requires its own provider and every clause to match. Both effects
+use the same applicability test; Deny does not negate positive conditions:
 
 ```text
 clause match    = any alternative matches the one supplied claim
 statement match = provider matches AND every clause matches
-policy match    = any Allow statement matches
+policy outcome  = matching Deny overrides every Allow
+                  otherwise any matching Allow admits the context
+                  otherwise no Allow matches
 ```
 
-The result is `matches_trust` when any statement matches, and
-`does_not_match_trust` when none matches. Every alternative and statement is
-evaluated for complete supported evidence. An audience, subject, or provider
+Every alternative and statement is evaluated for complete supported evidence.
+Resolution happens only after all support checks and reports are complete.
+An audience, subject, or provider
 match from one statement cannot satisfy a requirement in another statement.
 Policy value arrays are alternatives for scalar request claims; multivalued
 request contexts and set operators remain unsupported.
 
-**Deny is not evaluated.** Any Deny statement makes the overall result
-indeterminate, even if an Allow matches or the Deny's conditions would not
-match. AWS gives applicable explicit denies precedence, as explained in
+Matching explicit denies take precedence, as explained in
 [explicit and implicit denies](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_AccessPolicyLanguage_Interplay.html).
-That evaluation is outside Block 3's supported subset.
+
+| Matching Allow | Matching Deny | Decision | Resolution |
+|---|---|---|---|
+| yes | no | `matches_trust` | `allow_match` |
+| yes | yes | `does_not_match_trust` | `explicit_deny` |
+| no | yes | `does_not_match_trust` | `explicit_deny` |
+| no | no | `does_not_match_trust` | `no_allow_match` |
+
+A Deny-only policy is supported. A nonmatching Deny creates no Allow. Denies
+must meet every restriction listed above, including statement-local audience
+and subject coverage. Denies without Condition, with only one covered claim,
+wildcard Principal, NotPrincipal, NotAction, or unknown operators remain
+indeterminate. Unconditional-deny and negative-operator semantics are not added.
 
 ### Unicode boundary
 
@@ -167,7 +180,7 @@ GhostID simply does not evaluate.
 | `Statement` | one object; nonempty array of objects | empty array; missing | other types; any non-object array item |
 | statement keys | `Sid`, `Effect`, `Principal`, `Action`, `Condition` | any other key (`Resource`, `NotAction`, `NotPrincipal`, misspellings) | – |
 | `Sid` | any string | – | non-string |
-| `Effect` | `"Allow"` | other string (`"Deny"`, `"allow"`); missing | non-string |
+| `Effect` | scalar `"Allow"` or `"Deny"` | other string (`"allow"`, `"deny"`, `"DENY"`, whitespace variants); missing | any non-string, including singleton arrays |
 | `Principal` | object with only `Federated` | any string (e.g. `"*"`); other keys (`AWS`, `Service`, …); missing; missing `Federated` | array, number, boolean, null |
 | `Federated` | string matching the GitHub OIDC provider ARN shape; singleton array of that string | other string; empty or multi-element array | object, number, boolean, null; non-string singleton item |
 | `Action` | `"sts:AssumeRoleWithWebIdentity"`; singleton array of that string | other string; empty or multi-element array; missing | object, number, boolean, null; non-string singleton item |
@@ -182,7 +195,8 @@ Conservative choices to be aware of:
   precedence; when none exist, all context-dependent wildcard Unicode checks
   run across every statement and alternative before comparisons. Policy issues
   are returned without merging context issues. Matches and mismatches cannot
-  hide unsupported input.
+  hide unsupported input. This includes matching Denies: neither effect can
+  resolve the policy before these checks complete.
 - **All reachable issues are reported**, sorted by JSON pointer, then reason
   when pointers are equal.
 - **Claim coverage counts presence.** A recognized claim under either supported
@@ -267,16 +281,53 @@ stdout carries exactly one JSON object.
 | `statement` | exactly one parsed statement, including an indeterminate result | actual source pointer: `/Statement` or `/Statement/0` |
 | `reason` | always | short explanation |
 | `checks` | supported result with one statement | flat provider and condition checks |
-| `statements` | supported result with multiple statements | source-ordered `{statement, match, checks}` groups for every statement |
+| `statements` | supported result with multiple statements | source-ordered `{statement, effect, match, checks}` groups for every statement |
 | `unsupported` | indeterminate results | `{pointer, reason}` entries sorted by pointer, then reason (byte-wise) |
+| `resolution` | every supported result | `allow_match`, `explicit_deny`, or `no_allow_match` |
+| `effect` | supported result with one statement | the statement's `Allow` or `Deny`; grouped reports instead contain their own effect |
+| `denied_by` | explicit denial only | every matching Deny's original statement pointer, in source order |
 
 Top-level `statement` and `checks` are omitted for multiple statements. A
 supported multi-statement result reports all groups, including nonmatches; its
-reason names matching statement pointers in source order, or says that none
-matches. Indeterminate results omit both `checks` and `statements`; missing or
-empty Statement forms also omit `statement`.
+reason names matching Allow pointers for `allow_match`, every responsible Deny
+pointer for `explicit_deny`, or says that no supported Allow matched. Deny-only
+nonmatches use that same general no-Allow explanation. Indeterminate results
+omit `checks`, `statements`, `effect`, `resolution`, and `denied_by`; missing or
+empty Statement forms also omit `statement`. Input/execution errors emit no
+result JSON.
+
+`denied_by` includes separately located duplicate Denies and preserves numeric
+source order, so `/Statement/2` precedes `/Statement/10`. Object form uses
+`/Statement`. Matching Allows remain visible even when a Deny overrides them;
+resolution never returns early after the first matching statement. `denied_by`
+is omitted for both other resolutions, rather than emitted as an empty array.
+New top-level fields follow the existing fields; grouped `effect` follows its
+`statement` pointer. There is no top-level match boolean.
 
 Every flat or grouped check has `field`, `pointer`, and `match` (including false).
+Statement and check matches describe applicability, not permission granted. A
+matching Deny may have all checks true while the policy decision is negative.
+
+For example, the single-object `deny-experimental.json` fixture evaluated with
+`experimental-main.json` produces this JSON (shown compactly):
+
+```json
+{
+  "decision": "does_not_match_trust",
+  "scope": "supplied_identity",
+  "statement": "/Statement",
+  "reason": "supplied context is denied by matching Deny statement(s): /Statement (trust-policy match only; not verified against AWS)",
+  "checks": [
+    { "field": "providerArn", "pointer": "/Statement/Principal/Federated", "match": true },
+    { "field": "aud", "operator": "StringEquals", "pointer": "/Statement/Condition/StringEquals/token.actions.githubusercontent.com:aud", "match": true },
+    { "field": "sub", "operator": "StringEquals", "pointer": "/Statement/Condition/StringEquals/token.actions.githubusercontent.com:sub", "match": true }
+  ],
+  "resolution": "explicit_deny",
+  "effect": "Deny",
+  "denied_by": ["/Statement"]
+}
+```
+
 Condition checks add `operator`. Check order is provider first, audience clauses,
 then subject clauses; within each claim, `StringEquals` precedes `StringLike`.
 The provider pointer is the actual scalar or singleton-array item location, and
@@ -290,16 +341,19 @@ and `/1` true. Failed alternatives do not fail a passing clause. Duplicates keep
 their original indices. Policy values are not echoed. Scalar condition checks
 omit `alternatives`.
 
-Block 1–2 single-statement scalar inputs retain their existing flat field order,
-check order and reason behavior. Statement objects differ only in their actual
-source pointers. The CLI command and scalar identity format remain unchanged.
+Allow-only inputs retain their decisions, existing relative field order, check
+order and reason behavior, with additive Effect/resolution metadata. Strict
+JSON consumers must accept the named additions. Statement objects differ in
+their actual source pointers. The CLI command and scalar identity format remain
+unchanged.
 
 Pointers follow RFC 6901: `~` is written `~0` and `/` is written `~1`. Output is
 deterministic: the same inputs give byte-identical stdout, regardless of key
 order in the input files. Statement groups and alternative checks keep numeric
 source order, so index 2 precedes index 10. Issue sorting remains lexicographic
-by pointer, then reason. Reordering source arrays preserves decisions but can
-change pointers and evidence order; it does not promise identical reports.
+by pointer, then reason. Reordering source arrays preserves decisions and
+resolutions but can change pointers and evidence order; it does not promise
+identical reports.
 
 ### Intentional changes from Block 2
 
@@ -312,16 +366,25 @@ boolean, and variable-bearing condition items remain indeterminate, reported
 at their individual indices. Missing-claim coverage remains local to the
 statement. This is subset validation, not validation of all AWS policy rules.
 
+### Intentional changes from Block 3
+
+Exact scalar `"Deny"` is now supported under the same structural restrictions as
+Allow. A supported matching Deny changes resolution to `explicit_deny`, reports
+every responsible pointer, and returns exit 0. Supported results add Effect and
+resolution metadata. Other Effect strings remain indeterminate; non-string
+Effects remain errors. Unsupported policies still omit all match evidence and
+definitive metadata. Matcher, normalization and Unicode boundaries are unchanged.
+
 | Exit code | Meaning |
 |---|---|
-| 0 | supported evaluation completed (`matches_trust` or `does_not_match_trust`); also `-h` |
+| 0 | supported evaluation completed, including explicit denial and no matching Allow; also `-h` |
 | 2 | `indeterminate` |
 | 3 | input or execution error (malformed input, unreadable file, bad arguments); stdout is empty and the diagnostic goes to stderr |
 
 ## Scope of conclusions
 
-- **`matches_trust`** means only that the supplied context satisfies the
-  supported trust-policy conditions. It does **not** establish that:
+- **`matches_trust` / `allow_match`** means only that the supplied context matches
+  a supported Allow and no supported Deny. It does **not** establish that:
   - a real GitHub job can obtain that context;
   - any particular person can run such a job;
   - `sts:AssumeRoleWithWebIdentity` would succeed in AWS. Things outside the
@@ -330,8 +393,9 @@ statement. This is subset validation, not validation of all AWS policy rules.
   - the resulting session can access any resource.
 
   It is potential access, not verified access or exploitability.
-- **`does_not_match_trust`** applies only to the supplied context. Other identities
-  may still match the policy.
+- **`does_not_match_trust`** applies only to the supplied context. `explicit_deny`
+  identifies matching Denies; `no_allow_match` means no Allow matched. Other
+  identities may still be admitted by the policy.
 - **`indeterminate`** is not a safety verdict in either direction. An unsupported
   policy is neither safe nor vulnerable by virtue of being unsupported.
 - Each run checks one identity. Finding no match proves nothing about the set of
@@ -363,6 +427,7 @@ their structure.
 - [AWS policy variables](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html)
 - [AWS IAM JSON policy grammar](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html)
 - [AWS Statement element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_statement.html)
+- [AWS Effect element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_effect.html)
 - [AWS explicit and implicit denies](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_AccessPolicyLanguage_Interplay.html)
 - [AWS OIDC federation condition keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif)
 - [AWS policy evaluation logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html)

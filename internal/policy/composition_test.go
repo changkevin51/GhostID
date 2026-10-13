@@ -93,6 +93,7 @@ func TestValueAlternatives(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := evaluate(t, doc(effect, principal, action, tt.condition), tt.identity)
+			requireAllowResolution(t, r, tt.want, true)
 			want := append([]Check{{Field: "providerArn", Pointer: B + "/Principal/Federated", Match: true}}, tt.checks...)
 			if r.Decision != tt.want || r.Scope != "supplied_identity" || r.Statement != B || r.Statements != nil || r.Unsupported != nil {
 				t.Fatalf("result = %+v, want supported %s with flat evidence", r, tt.want)
@@ -112,21 +113,22 @@ func TestStatementAlternatives(t *testing.T) {
 		want                   Decision
 		groups                 []StatementResult
 	}{
-		{"first", statements(prod, exp), ident(P, A, S), MatchesTrust, []StatementResult{{s0, true, wantChecks(s0, true, true, true)}, {s1, false, wantChecks(s1, true, true, false)}}},
-		{"later", statements(prod, exp), ident(P, A, EXP), MatchesTrust, []StatementResult{{s0, false, wantChecks(s0, true, true, false)}, {s1, true, wantChecks(s1, true, true, true)}}},
-		{"both", statements(prod, prod), ident(P, A, S), MatchesTrust, []StatementResult{{s0, true, wantChecks(s0, true, true, true)}, {s1, true, wantChecks(s1, true, true, true)}}},
-		{"none", statements(prod, exp), ident(P, A, F), DoesNotMatchTrust, []StatementResult{{s0, false, wantChecks(s0, true, true, false)}, {s1, false, wantChecks(s1, true, true, false)}}},
-		{"provider and sub not mixed", statements(prod, statement(P2, A, EXP)), ident(P, A, EXP), DoesNotMatchTrust, []StatementResult{{s0, false, wantChecks(s0, true, true, false)}, {s1, false, wantChecks(s1, false, true, true)}}},
-		{"later provider matches", statements(prod, statement(P2, A, EXP)), ident(P2, A, EXP), MatchesTrust, []StatementResult{{s0, false, wantChecks(s0, false, true, false)}, {s1, true, wantChecks(s1, true, true, true)}}},
-		{"aud and sub not mixed", statements(prod, statement(P, A2, EXP)), ident(P, A, EXP), DoesNotMatchTrust, []StatementResult{{s0, false, wantChecks(s0, true, true, false)}, {s1, false, wantChecks(s1, true, false, true)}}},
+		{"first", statements(prod, exp), ident(P, A, S), MatchesTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: true, Checks: wantChecks(s0, true, true, true)}, {Statement: s1, Effect: "Allow", Match: false, Checks: wantChecks(s1, true, true, false)}}},
+		{"later", statements(prod, exp), ident(P, A, EXP), MatchesTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: false, Checks: wantChecks(s0, true, true, false)}, {Statement: s1, Effect: "Allow", Match: true, Checks: wantChecks(s1, true, true, true)}}},
+		{"both", statements(prod, prod), ident(P, A, S), MatchesTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: true, Checks: wantChecks(s0, true, true, true)}, {Statement: s1, Effect: "Allow", Match: true, Checks: wantChecks(s1, true, true, true)}}},
+		{"none", statements(prod, exp), ident(P, A, F), DoesNotMatchTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: false, Checks: wantChecks(s0, true, true, false)}, {Statement: s1, Effect: "Allow", Match: false, Checks: wantChecks(s1, true, true, false)}}},
+		{"provider and sub not mixed", statements(prod, statement(P2, A, EXP)), ident(P, A, EXP), DoesNotMatchTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: false, Checks: wantChecks(s0, true, true, false)}, {Statement: s1, Effect: "Allow", Match: false, Checks: wantChecks(s1, false, true, true)}}},
+		{"later provider matches", statements(prod, statement(P2, A, EXP)), ident(P2, A, EXP), MatchesTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: false, Checks: wantChecks(s0, false, true, false)}, {Statement: s1, Effect: "Allow", Match: true, Checks: wantChecks(s1, true, true, true)}}},
+		{"aud and sub not mixed", statements(prod, statement(P, A2, EXP)), ident(P, A, EXP), DoesNotMatchTrust, []StatementResult{{Statement: s0, Effect: "Allow", Match: false, Checks: wantChecks(s0, true, true, false)}, {Statement: s1, Effect: "Allow", Match: false, Checks: wantChecks(s1, true, false, true)}}},
 		{"N22 split operators", statements("{"+join(effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A)), stringLike))+"}", "{"+join(effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A)), stringLike))+"}"), ident(P, A, S), MatchesTrust, []StatementResult{
-			{s0, true, []Check{{Field: "providerArn", Pointer: s0 + "/Principal/Federated", Match: true}, wantClause("aud", "StringEquals", s0+"/Condition/StringEquals/"+KA, true), wantClause("sub", "StringLike", s0+"/Condition/StringLike/"+KS, true)}},
-			{s1, true, []Check{{Field: "providerArn", Pointer: s1 + "/Principal/Federated", Match: true}, wantClause("aud", "StringEquals", s1+"/Condition/StringEquals/"+KA, true), wantClause("sub", "StringLike", s1+"/Condition/StringLike/"+KS, true)}},
+			{Statement: s0, Effect: "Allow", Match: true, Checks: []Check{{Field: "providerArn", Pointer: s0 + "/Principal/Federated", Match: true}, wantClause("aud", "StringEquals", s0+"/Condition/StringEquals/"+KA, true), wantClause("sub", "StringLike", s0+"/Condition/StringLike/"+KS, true)}},
+			{Statement: s1, Effect: "Allow", Match: true, Checks: []Check{{Field: "providerArn", Pointer: s1 + "/Principal/Federated", Match: true}, wantClause("aud", "StringEquals", s1+"/Condition/StringEquals/"+KA, true), wantClause("sub", "StringLike", s1+"/Condition/StringLike/"+KS, true)}},
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := evaluate(t, tt.policy, tt.identity)
+			requireAllowResolution(t, r, tt.want, false)
 			if r.Decision != tt.want || r.Scope != "supplied_identity" || r.Statement != "" || r.Checks != nil || r.Unsupported != nil {
 				t.Fatalf("result = %+v, want grouped %s", r, tt.want)
 			}
@@ -157,6 +159,7 @@ func TestNormalization(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := evaluate(t, tt.policy, ident(P, A, S))
+			requireAllowResolution(t, r, MatchesTrust, true)
 			if r.Decision != MatchesTrust || r.Statement != tt.base || r.Statements != nil || r.Unsupported != nil || !reflect.DeepEqual(r.Checks, tt.checks) {
 				t.Errorf("result = %+v, want flat checks %+v", r, tt.checks)
 			}
@@ -173,11 +176,12 @@ func TestNumericStatementOrder(t *testing.T) {
 	wantPointers := []string{"/Statement/0", "/Statement/1", "/Statement/2", "/Statement/3", "/Statement/4", "/Statement/5", "/Statement/6", "/Statement/7", "/Statement/8", "/Statement/9", "/Statement/10", "/Statement/11"}
 	wantMatches := []bool{false, false, true, false, false, false, false, false, false, false, true, false}
 	r := evaluate(t, statements(items...), ident(P, A, S))
+	requireAllowResolution(t, r, MatchesTrust, false)
 	if r.Decision != MatchesTrust || r.Statement != "" || r.Checks != nil || len(r.Statements) != 12 {
 		t.Fatalf("result = %+v", r)
 	}
 	for i, group := range r.Statements {
-		if group.Statement != wantPointers[i] || group.Match != wantMatches[i] || !reflect.DeepEqual(group.Checks, wantChecks(wantPointers[i], true, true, wantMatches[i])) {
+		if group.Effect != "Allow" || group.Statement != wantPointers[i] || group.Match != wantMatches[i] || !reflect.DeepEqual(group.Checks, wantChecks(wantPointers[i], true, true, wantMatches[i])) {
 			t.Errorf("group %d = %+v", i, group)
 		}
 	}
@@ -199,6 +203,7 @@ func TestNumericAlternativeOrder(t *testing.T) {
 	if r.Decision != MatchesTrust || len(r.Checks) != 3 {
 		t.Fatalf("result = %+v", r)
 	}
+	requireAllowResolution(t, r, MatchesTrust, true)
 	if !reflect.DeepEqual(r.Checks[2].Alternatives, want) {
 		t.Errorf("alternatives = %+v, want %+v", r.Checks[2].Alternatives, want)
 	}
@@ -206,8 +211,24 @@ func TestNumericAlternativeOrder(t *testing.T) {
 
 func requireUnsupported(t *testing.T, r Result, statement string, pointers []string) {
 	t.Helper()
-	if r.Decision != Indeterminate || r.Scope != "supplied_identity" || r.Statement != statement || r.Checks != nil || r.Statements != nil {
+	if r.Decision != Indeterminate {
+		t.Fatalf("decision/resolution = %s/%s, want indeterminate with no resolution", r.Decision, r.Resolution)
+	}
+	if r.Decision != Indeterminate || r.Scope != "supplied_identity" || r.Statement != statement || r.Checks != nil || r.Statements != nil || r.Resolution != "" || r.Effect != "" || r.DeniedBy != nil {
 		t.Fatalf("result = %+v, want indeterminate without match evidence", r)
+	}
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"checks", "statements", "resolution", "effect", "denied_by"} {
+		if _, present := wire[field]; present {
+			t.Errorf("indeterminate contains %s", field)
+		}
 	}
 	var got []string
 	for _, issue := range r.Unsupported {
@@ -229,7 +250,6 @@ func requireUnsupported(t *testing.T, r Result, statement string, pointers []str
 
 func TestCompositionIndeterminate(t *testing.T) {
 	prod := statement(P, A, S)
-	deny := "{" + join(pair("Effect", "Deny"), principal, action, cond) + "}"
 	unsupported := "{" + join(effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A), pair(KS, S)), stringNotLike)) + "}"
 	incomplete := "{" + join(effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A)))) + "}"
 	unicodeLike := "{" + join(effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A)), obj("StringLike", raw(KS, list(U, "repo:*"))))) + "}"
@@ -254,8 +274,6 @@ func TestCompositionIndeterminate(t *testing.T) {
 		{"every wildcard checked", slSub(list("*", "*", U, "?*")), ident(P, A, U), B, []string{SL + "/" + KS + "/0", SL + "/" + KS + "/1", SL + "/" + KS + "/3"}},
 		{"audience pattern Unicode", doc(effect, principal, action, obj("Condition", obj("StringEquals", pair(KS, S)), obj("StringLike", raw(KA, list(A, "stś.*"))))), ident(P, A, S), B, []string{SL + "/" + KA + "/1"}},
 		{"audience context Unicode", doc(effect, principal, action, obj("Condition", obj("StringEquals", pair(KS, S)), obj("StringLike", raw(KA, list("stś.amazonaws.com", "sts.*"))))), ident(P, "stś.amazonaws.com", S), B, []string{SL + "/" + KA + "/1"}},
-		{"deny later", statements(prod, deny), ident(P, A, S), "", []string{"/Statement/1/Effect"}},
-		{"deny first", statements(deny, prod), ident(P, A, S), "", []string{"/Statement/0/Effect"}},
 		{"unsupported later", statements(prod, unsupported), ident(P, A, S), "", []string{"/Statement/1/Condition/StringNotLike"}},
 		{"unsupported first", statements(unsupported, prod), ident(P, A, S), "", []string{"/Statement/0/Condition/StringNotLike"}},
 		{"coverage isolated later", statements(prod, incomplete), ident(P, A, S), "", []string{"/Statement/1/Condition"}},
@@ -267,7 +285,6 @@ func TestCompositionIndeterminate(t *testing.T) {
 		{"tied issues across statements", statements("{"+join(effect, principal, action, obj("Condition"))+"}", "{"+join(effect, principal, action, obj("Condition"))+"}"), ident(P, A, S), "", []string{"/Statement/0/Condition", "/Statement/0/Condition", "/Statement/1/Condition", "/Statement/1/Condition"}},
 		{"empty statements", statements(), ident(P, A, S), "", []string{"/Statement"}},
 		{"missing statements", `{"Version":"2012-10-17"}`, ident(P, A, S), "", []string{"/Statement"}},
-		{"object issue source", `{"Version":"2012-10-17","Statement":` + deny + `}`, ident(P, A, S), "/Statement", []string{"/Statement/Effect"}},
 	}
 	for _, field := range []string{"Action", "Federated"} {
 		for _, value := range []string{"[]", `["x","y"]`, `[null,{}]`} {
@@ -303,7 +320,7 @@ func TestBlock3InputErrors(t *testing.T) {
 		{"unsupported value then malformed value", doc(effect, principal, action, obj("Condition", obj("StringEquals", pair(KA, A), raw(KS, `["`+S+`",123,null]`)))), SE + "/" + KS + "/2"},
 		{"later non-object statement", statements(statement(P, A, S), "null"), "/Statement/1"},
 		{"later malformed statement", statements(statement(P, A, S), "{"+join(raw("Effect", "null"), principal, action, cond)+"}"), "/Statement/1/Effect"},
-		{"unsupported then malformed statement", statements("{"+join(pair("Effect", "Deny"), principal, action, cond)+"}", "null"), "/Statement/1"},
+		{"unsupported then malformed statement", statements("{"+join(pair("Effect", "deny"), principal, action, cond)+"}", "null"), "/Statement/1"},
 		{"object statement inspected", `{"Version":"2012-10-17","Statement":{` + join(effect, principal, raw("Action", "null"), cond) + `}}`, "/Statement/Action"},
 	}
 	for _, op := range []string{"StringEquals", "StringLike"} {
