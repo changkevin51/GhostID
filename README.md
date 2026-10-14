@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 11.** `eval` evaluates one supplied context against the supported
+**Status: Block 12.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -19,13 +19,19 @@ selected proposed IAM role's trust policy from an exported Terraform saved plan
 and runs the same checker. `diff` compares two raw policies under one fixed
 contract and candidate set, reporting added/removed access and new, persistent,
 or resolved violations. Its regression exit 1 concerns new violations only.
-AWS verification remains future work.
+Live AWS verification has not been performed.
 
 The [Terraform trust lab](lab/terraform/README.md) renders HCL-authoritative
 narrow, broad and Deny-corrected policies with fixed approval and inventory
 in both explicit subject formats. A developer-only `ghostid-lab` helper
 prepares bundles and genuine account-free saved plans. Optional cloud deployment
 is manual; no deployment or OIDC/STS verification is implied.
+
+The separate [controlled OIDC lab](lab/oidc/README.md) provides `ghostid-probe`,
+manual workflow templates and sanitized six-case collection. It compares fresh
+GitHub-token/STS observations with actual deployed-policy readbacks under fixed
+intent. Account-free implementation checks do not establish `live_verified`;
+that requires separately authorized hosted cases, valid controls and cleanup.
 
 Code CI verifies proposed code natively on Ubuntu and Windows. A separate PR
 policy regression gate uses exact event base/head Git revisions, a base-built

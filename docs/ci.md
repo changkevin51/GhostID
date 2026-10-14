@@ -368,3 +368,9 @@ namespace with loopback only. It has no cloud secrets/profiles, applies or real
 plan uploads. See the [lab runbook](../lab/terraform/README.md). This ci.yml
 change is a protected control difference and requires a separately reviewed
 maintainer exception; the policy gate is not weakened.
+
+
+Block 12's [controlled OIDC lab](live-verification.md) is separate developer
+verification. Public command schemas/semantics remain unchanged. Only qualified
+hosted observations and closing readbacks can establish live verification;
+account-free tests do not. Its workflow template does not change CI permissions.

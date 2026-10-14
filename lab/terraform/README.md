@@ -375,7 +375,7 @@ if ($code -ne 0) { throw "Resolve check exit $code before deployment" }
 profile=YOUR-EXPLICIT-SSO-PROFILE
 "$tf" -chdir=lab/terraform/cloud init -input=false -lockfile=readonly || exit "$?"
 if "$tf" -chdir=lab/terraform/cloud plan -input=false -detailed-exitcode \
-  -var-file=private/actual.tfvars.json "-var=aws_profile=$awsProfile" \
+  -var-file=private/actual.tfvars.json "-var=aws_profile=$profile" \
   -var=trust_mode=narrow -out=narrow.tfplan; then code=0; else code=$?; fi
 [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || exit 3
 export_dir="$PWD/bin/real-narrow-export"
@@ -501,6 +501,7 @@ Reproduce with the commands above using fresh output directories. Their
 manifests describe local artifacts; none of this evidence proves AWS access.
 
 Related: [plan adapter](../../docs/terraform-plans.md),
+[controlled OIDC observations](../oidc/README.md),
 [contracts](../../docs/contracts.md), [inventories](../../docs/inventories.md),
 [reports](../../docs/reporting.md), [diff](../../docs/diff.md),
 [semantics](../../docs/supported-semantics.md), [CI](../../docs/ci.md).

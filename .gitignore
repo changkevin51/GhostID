@@ -13,3 +13,6 @@
 /lab/terraform/cloud/**/*.json
 /lab/terraform/**/plan.json
 /lab/terraform/outputs/
+/lab/oidc/private/
+/lab/oidc/outputs/
+/lab/oidc/source.bundle

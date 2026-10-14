@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "experiment_id": "synthetic-example-not-configured",
+  "bundle_manifest_sha256": "REPLACE_WITH_RENDER_MANIFEST_SHA256",
+  "source_revision": "REPLACE_WITH_REVIEWED_BLOCK12_COMMIT",
+  "region": "us-east-1",
+  "target": {
+    "account": "123456789012",
+    "role_arn": "arn:aws:iam::123456789012:role/ghostid-lab/ghostid-lab-trust",
+    "provider_arn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "resource_address": "module.lab.aws_iam_role.this",
+    "provider_mode": "reuse"
+  },
+  "repositories": {
+    "approved": {"name": "ghostid-lab/production-deploy", "id": "456789", "owner_id": "123456", "ref": "refs/heads/main"},
+    "experimental": {"name": "ghostid-lab/experimental", "id": "987654", "owner_id": "123456", "ref": "refs/heads/main"}
+  },
+  "fixed_inputs": {
+    "contract": "REPLACE_WITH_CONTRACT_SHA256",
+    "inventory": "REPLACE_WITH_INVENTORY_SHA256",
+    "candidates": "REPLACE_WITH_CANDIDATE_SHA256"
+  },
+  "cleanup": {
+    "method": "restore_narrow",
+    "policy_sha256": "REPLACE_WITH_NARROW_POLICY_SHA256"
+  }
+}

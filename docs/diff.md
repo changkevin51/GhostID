@@ -437,3 +437,9 @@ The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authorit
 policies with fixed contract/inventory inputs and prepares genuine account-free
 saved plans. Its developer helper is separate from the public CLI; optional cloud
 deployment and OIDC/STS verification require separate work.
+
+
+Block 12's [controlled OIDC lab](live-verification.md) is separate developer
+verification. Public command schemas/semantics remain unchanged. Only qualified
+hosted observations and closing readbacks can establish live verification;
+account-free tests do not. Its workflow template does not change CI permissions.

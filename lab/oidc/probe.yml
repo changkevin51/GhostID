@@ -1,0 +1,144 @@
+# Install as .github/workflows/ghostid-probe.yml in each controlled repository.
+# Replace the three installation constants after reviewing the source bundle.
+name: GhostID controlled OIDC observation
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Sequential operator-owned trust phase
+        type: choice
+        required: true
+        options: [narrow, broad, corrected]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghostid-probe-${{ github.repository_id }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Controlled lab observation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SOURCE_SHA: REPLACE_WITH_REVIEWED_40_CHARACTER_COMMIT
+      SOURCE_BUNDLE_SHA256: REPLACE_WITH_REVIEWED_64_CHARACTER_BUNDLE_DIGEST
+      CASE_NAME: REPLACE_WITH_approved_OR_experimental
+      PHASE: ${{ inputs.phase }}
+    steps:
+      - name: Initialize honest fallback evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/ghostid-probe-reports"
+          printf '%s\n' 'GhostID observation not completed. No live verification or cleanup is established by this job.' \
+            > "$RUNNER_TEMP/ghostid-probe-reports/summary.md"
+      - name: Check out exact dispatch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - name: Verify tools and build reviewed source
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$CASE_NAME" == approved || "$CASE_NAME" == experimental ]]
+          [[ "$PHASE" == narrow || "$PHASE" == broad || "$PHASE" == corrected ]]
+          printf '%s  %s\n' "$SOURCE_BUNDLE_SHA256" '.ghostid-live/source.bundle' | sha256sum --check --strict
+          source="$RUNNER_TEMP/ghostid-probe-source"
+          git -c core.hooksPath=/dev/null clone --no-checkout .ghostid-live/source.bundle "$source"
+          git -C "$source" -c core.hooksPath=/dev/null checkout --detach "$SOURCE_SHA"
+          [[ "$(git -C "$source" rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ -z "$(git -C "$source" status --porcelain)" ]]
+          mkdir -m 700 "$RUNNER_TEMP/ghostid-probe-tools"
+          export GOWORK=off GOPROXY=off GOTOOLCHAIN=local
+          (
+            cd "$source"
+            go build -buildvcs=true -o "$RUNNER_TEMP/ghostid-probe-tools/ghostid" ./cmd/ghostid
+            go build -buildvcs=true -o "$RUNNER_TEMP/ghostid-probe-tools/ghostid-probe" ./cmd/ghostid-probe
+          ) > "$RUNNER_TEMP/ghostid-probe-build.log" 2>&1
+          archive="$RUNNER_TEMP/awscli.zip"
+          curl --fail --silent --show-error --location \
+            https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.37.12.zip --output "$archive"
+          curl --fail --silent --show-error --location \
+            https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.37.12.zip.sig --output "$archive.sig"
+          printf '%s  %s\n' 'e6d3c672fb36ed4b12c354c39a993eee2b34da1437cafb10bac4480840cfa83f' "$archive" \
+            | sha256sum --check --strict
+          export GNUPGHOME="$RUNNER_TEMP/ghostid-aws-signatures"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import .ghostid-live/aws-cli-public-key.asc
+          fingerprint=$(gpg --batch --with-colons --fingerprint | awk -F: '$1 == "fpr" { print $10; exit }')
+          [[ "$fingerprint" == FB5DB77FD5C118B80511ADA8A6310ACC4672475C ]]
+          gpg --batch --verify "$archive.sig" "$archive"
+          unzip -q "$archive" -d "$RUNNER_TEMP/ghostid-aws-installer"
+          "$RUNNER_TEMP/ghostid-aws-installer/aws/install" \
+            --install-dir "$RUNNER_TEMP/ghostid-aws" --bin-dir "$RUNNER_TEMP/ghostid-aws-bin"
+      - name: Collect one expected observation
+        id: analysis
+        shell: bash
+        run: |
+          set -euo pipefail
+          arguments=(run --experiment .ghostid-live/experiment.json
+            --snapshot ".ghostid-live/phases/$PHASE/before"
+            --case "$CASE_NAME" --ghostid "$RUNNER_TEMP/ghostid-probe-tools/ghostid"
+            --aws "$RUNNER_TEMP/ghostid-aws-bin/aws"
+            --out "$RUNNER_TEMP/ghostid-probe-reports/case")
+          if [[ "$CASE_NAME" == experimental ]]; then
+            arguments+=(--control ".ghostid-live/phases/$PHASE/approved")
+          fi
+          set +e
+          "$RUNNER_TEMP/ghostid-probe-tools/ghostid-probe" "${arguments[@]}"
+          code=$?
+          set -e
+          printf 'exit=%s\n' "$code" >> "$GITHUB_OUTPUT"
+      - name: Publish sanitized summary
+        id: summary
+        if: ${{ always() && !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ghostid-probe-reports"
+          if [[ -f "$root/case/summary.md" ]]; then
+            cp "$root/case/summary.md" "$root/summary.md"
+          fi
+          cat "$root/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload narrow sanitized evidence
+        id: artifact
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ghostid-probe-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ghostid-probe-reports/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: false
+      - name: Require completed case collection and delivery
+        if: ${{ always() && !cancelled() }}
+        shell: bash
+        env:
+          PREPARE: ${{ steps.prepare.outcome }}
+          ANALYSIS: ${{ steps.analysis.outcome }}
+          SUMMARY: ${{ steps.summary.outcome }}
+          ARTIFACT: ${{ steps.artifact.outcome }}
+          PROBE_EXIT: ${{ steps.analysis.outputs.exit }}
+        run: |
+          set -euo pipefail
+          [[ "$PREPARE" == success && "$ANALYSIS" == success && "$SUMMARY" == success && "$ARTIFACT" == success ]]
+          [[ "$PROBE_EXIT" == 0 ]]
+          printf '%s\n' 'Expected case observation collected. Final phase readbacks, six-case collection and cleanup remain required.'
