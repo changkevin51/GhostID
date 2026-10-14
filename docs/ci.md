@@ -359,4 +359,12 @@ This gate compares only the fixed [finite inventory](inventories.md),
 It proves no global policy relationship, token issuance, workflow reachability,
 attacker control, AWS role assumption or resource access. The
 [Terraform adapter](terraform-plans.md) remains independent of this raw-policy
-gate; no Terraform provisioning/collection is introduced.
+gate; the gate does not provision or collect Terraform plans.
+
+Block 11 adds an independent **Terraform lab verification** job to Code CI.
+It acquires checksum-verified Terraform 1.16.5 and a locked AWS 6.68.0 mirror,
+then validates, mocks and exercises genuine account-free plans in a network
+namespace with loopback only. It has no cloud secrets/profiles, applies or real
+plan uploads. See the [lab runbook](../lab/terraform/README.md). This ci.yml
+change is a protected control difference and requires a separately reviewed
+maintainer exception; the policy gate is not weakened.

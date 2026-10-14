@@ -1,1 +1,15 @@
 /bin/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.plan.json
+*.tfvars
+*.tfvars.json
+!lab/terraform/examples/legacy.tfvars.json
+!lab/terraform/examples/immutable.tfvars.json
+/lab/terraform/cloud/private/
+/lab/terraform/cloud/exports/
+/lab/terraform/cloud/**/*.json
+/lab/terraform/**/plan.json
+/lab/terraform/outputs/

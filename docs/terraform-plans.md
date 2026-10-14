@@ -263,7 +263,9 @@ accepts an existing saved plan and `-json`; omitting the file instead describes
 state. The [plan tutorial](https://developer.hashicorp.com/terraform/tutorials/cli/plan)
 also documents exporting saved plans. Exports can contain sensitive data; keep
 real exports out of version control. These steps are performed by the user with
-an existing Terraform setup, not by GhostID, its tests, or the demos below.
+an existing Terraform setup, not by the public GhostID CLI or the adapter demos
+below. Block 11's separate [developer lab](../lab/terraform/README.md) can
+prepare genuine fresh-state saved plans without an account.
 
 Windows PowerShell, using an existing saved plan:
 
@@ -409,3 +411,9 @@ done
 Only the selected proposed policy and supplied tuples are analyzed. Results do
 not establish authentic token issuance, workflow reachability, attacker control,
 AWS role assumption, resource access, or whether the whole plan can deploy.
+
+
+The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authoritative
+policies with fixed contract/inventory inputs and prepares genuine account-free
+saved plans. Its developer helper is separate from the public CLI; optional cloud
+deployment and OIDC/STS verification require separate work.

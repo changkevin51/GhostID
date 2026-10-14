@@ -262,3 +262,9 @@ workflow execution rights, attacker control, AWS role assumption or resource
 access. No JWT processing, live verification, integrations, subject parsing,
 wildcard contracts, policy rewriting, generated remediation, severity labels,
 availability assertions or multi-role analysis are added.
+
+
+The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authoritative
+policies with fixed contract/inventory inputs and prepares genuine account-free
+saved plans. Its developer helper is separate from the public CLI; optional cloud
+deployment and OIDC/STS verification require separate work.

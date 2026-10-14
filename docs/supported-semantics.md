@@ -462,3 +462,9 @@ strings and draw no reachability conclusions from their structure.
 - [AWS GitHub trust policy checks and examples](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html)
 - [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)
 - [GitHub OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
+
+
+The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authoritative
+policies with fixed contract/inventory inputs and prepares genuine account-free
+saved plans. Its developer helper is separate from the public CLI; optional cloud
+deployment and OIDC/STS verification require separate work.

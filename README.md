@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 10.** `eval` evaluates one supplied context against the supported
+**Status: Block 11.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -21,6 +21,12 @@ contract and candidate set, reporting added/removed access and new, persistent,
 or resolved violations. Its regression exit 1 concerns new violations only.
 AWS verification remains future work.
 
+The [Terraform trust lab](lab/terraform/README.md) renders HCL-authoritative
+narrow, broad and Deny-corrected policies with fixed approval and inventory
+in both explicit subject formats. A developer-only `ghostid-lab` helper
+prepares bundles and genuine account-free saved plans. Optional cloud deployment
+is manual; no deployment or OIDC/STS verification is implied.
+
 Code CI verifies proposed code natively on Ubuntu and Windows. A separate PR
 policy regression gate uses exact event base/head Git revisions, a base-built
 evaluator, and frozen base approval/inventory controls. The dedicated
@@ -28,7 +34,9 @@ evaluator, and frozen base approval/inventory controls. The dedicated
 rollout](docs/ci.md) before requiring the new check: initialization needs separate
 review, and a no-new result can still contain persistent violations.
 
-It uses only the Go standard library and needs no network access or credentials.
+The public GhostID CLI uses only the Go standard library and needs no network
+access or credentials. The separate lab executes locally installed Terraform;
+tool/provider acquisition is an explicit preparation step.
 
 ## Build
 

@@ -65,3 +65,76 @@ jobs:
           go build -o "bin/ghostid-ci$suffix" ./cmd/ghostid-ci
           $helperExit = $LASTEXITCODE
           if ($helperExit -ne 0) { throw 'CI helper build failed' }
+
+  terraform-lab:
+    name: Terraform lab verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Acquire exact proposed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - name: Acquire checksum-verified Terraform and locked provider mirror
+        shell: bash
+        env:
+          CHECKPOINT_DISABLE: '1'
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/ghostid-lab-tools"
+          mkdir -p "$tools" "$RUNNER_TEMP/ghostid-provider-mirror"
+          curl --fail --location --retry 3 \
+            https://releases.hashicorp.com/terraform/1.16.5/terraform_1.16.5_linux_amd64.zip \
+            --output "$tools/terraform.zip"
+          printf '%s  %s\n' \
+            '2bc2fcfff033265c9e02ca0351f01794eb122f62a9b2a49a3294b9e49eaab5e4' \
+            "$tools/terraform.zip" | sha256sum --check --strict
+          unzip -q "$tools/terraform.zip" -d "$tools"
+          "$tools/terraform" -chdir=lab/terraform/offline-plan init \
+            -backend=false -input=false -lockfile=readonly
+          "$tools/terraform" -chdir=lab/terraform/offline-plan providers mirror \
+            -platform=linux_amd64 "$RUNNER_TEMP/ghostid-provider-mirror"
+          "$tools/terraform" -chdir=lab/terraform/cloud init \
+            -backend=false -input=false -lockfile=readonly
+          "$tools/terraform" -chdir=lab/terraform/render init -backend=false -input=false
+          "$tools/terraform" -chdir=lab/terraform/modules/model init -backend=false -input=false
+      - name: Verify account-free lab with external networking unavailable
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This file contains only fixed verification commands, never tfvars data.
+          script="$RUNNER_TEMP/verify-ghostid-lab.sh"
+          cat > "$script" <<'SCRIPT'
+          set -euo pipefail
+          export CHECKPOINT_DISABLE=1 GOWORK=off GOPROXY=off GOTOOLCHAIN=local
+          terraform="$RUNNER_TEMP/ghostid-lab-tools/terraform"
+          mirror="$RUNNER_TEMP/ghostid-provider-mirror"
+          cli="$RUNNER_TEMP/ghostid-lab-offline.tfrc"
+          printf 'disable_checkpoint = true\nprovider_installation {\n filesystem_mirror {\n path = "%s"\n include = ["registry.terraform.io/hashicorp/aws"]\n }\n}\n' "$mirror" > "$cli"
+          export TF_CLI_CONFIG_FILE="$cli" AWS_EC2_METADATA_DISABLED=true
+          "$terraform" fmt -check -recursive lab/terraform
+          for root in render modules/model offline-plan cloud; do
+            "$terraform" -chdir="lab/terraform/$root" validate
+          done
+          "$terraform" -chdir=lab/terraform/modules/model test
+          "$terraform" -chdir=lab/terraform/cloud test
+          export GHOSTID_LAB_INTEGRATION=1 GHOSTID_LAB_TERRAFORM="$terraform"
+          export GHOSTID_LAB_PROVIDER_MIRROR="$mirror"
+          go test -count=1 -timeout=15m ./internal/lab ./cmd/ghostid-lab
+          go build -o "$RUNNER_TEMP/ghostid-lab-tools/ghostid-lab" ./cmd/ghostid-lab
+          SCRIPT
+          # Only loopback exists in this namespace; privilege drops before tools run.
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            exec runuser -u "$1" -- env PATH="$2" RUNNER_TEMP="$3" \
+              GOCACHE="$3/go-lab-cache" GOMODCACHE="$3/go-lab-mod-cache" bash "$4"
+          ' bash "$(id -un)" "$PATH" "$RUNNER_TEMP" "$script"
