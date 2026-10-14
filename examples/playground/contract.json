@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "roleArn": "arn:aws:iam::123456789012:role/demo-role",
+  "approvedIdentities": [
+    {
+      "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+      "aud": "sts.amazonaws.com",
+      "sub": "repo:demo-org/deploy-app:ref:refs/heads/main"
+    }
+  ]
+}

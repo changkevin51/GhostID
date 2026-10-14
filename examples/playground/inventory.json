@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+  "audiences": [
+    "sts.amazonaws.com"
+  ],
+  "repositories": [
+    {
+      "owner": "demo-org",
+      "name": "deploy-app",
+      "subjectFormat": "legacy",
+      "contexts": [
+        {
+          "kind": "branch",
+          "name": "main"
+        },
+        {
+          "kind": "branch",
+          "name": "feature/demo"
+        }
+      ]
+    },
+    {
+      "owner": "demo-org",
+      "name": "research-app",
+      "subjectFormat": "legacy",
+      "contexts": [
+        {
+          "kind": "branch",
+          "name": "main"
+        }
+      ]
+    }
+  ]
+}

@@ -57,6 +57,10 @@ An identity context is a synthetic JSON object. It is not a JWT:
 
 ## Examples
 
+For an editable walkthrough of narrow trust, broad trust, a Deny correction,
+policy comparison and a synthetic Terraform plan, use the
+[playground](examples/playground/README.md).
+
 The fixtures live in `testdata/`. In PowerShell, use `.\bin\ghostid.exe` and
 `$LASTEXITCODE` in place of `./bin/ghostid` and `$?`.
 
