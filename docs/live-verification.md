@@ -1,5 +1,9 @@
 # Controlled OIDC observations (Block 12)
 
+The separate general-purpose [AWS collector](aws-collection.md) reads selected
+role trust without this lab's ownership/permission/session/audience restrictions.
+Its collection facts do not qualify these controlled OIDC/STS observations.
+
 The developer-only `ghostid-probe` records selected GitHub OIDC / AWS STS
 observations for the [Terraform lab](../lab/terraform/README.md). Public GhostID
 commands, schemas, approval and policy semantics remain offline and unchanged.

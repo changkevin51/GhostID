@@ -1,5 +1,10 @@
 # Code CI and policy regression gate
 
+Block 13's optional [AWS collector](aws-collection.md) is covered by account-free
+tests and native compiled-command tests in the existing code jobs. No collector
+credentials, OIDC permissions, live scans or bundle uploads are configured; the
+policy gate and workflow definitions remain unchanged.
+
 Block 10 adds developer orchestration and two independent GitHub Actions
 workflows. It adds no public GhostID command or input schema. Existing evaluator,
 checker, generator, Terraform adapter, diff and text-report behavior is unchanged.

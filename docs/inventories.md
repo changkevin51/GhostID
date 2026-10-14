@@ -1,5 +1,9 @@
 # Offline context inventories (Block 6)
 
+[AWS collection](aws-collection.md) does not create or infer inventories from
+trust patterns. Supply these independent generated candidate bytes to offline
+checks/diffs of individually selected exported policies.
+
 The [CI gate](ci.md) generates once from the PR base inventory and supplies the
 same candidate bytes to both comparisons. Proposed inventory changes cannot
 remove coverage; expanded coverage needs a separate current-policy review.

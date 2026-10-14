@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 12.** `eval` evaluates one supplied context against the supported
+**Status: Block 13.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -20,6 +20,14 @@ and runs the same checker. `diff` compares two raw policies under one fixed
 contract and candidate set, reporting added/removed access and new, persistent,
 or resolved violations. Its regression exit 1 concerns new violations only.
 Live AWS verification has not been performed.
+
+The separate optional [AWS collector](docs/aws-collection.md), `ghostid-aws`,
+reads explicitly selected deployed roles or one IAM path prefix from a declared
+account using an existing named profile and external AWS CLI. It preserves full
+trust policies, provider metadata and bounded provenance in a private bundle.
+Collection has no security verdict and creates no approval or candidates; use
+the unchanged offline checker/diff with independent intent. Live collection has
+not been performed.
 
 The [Terraform trust lab](lab/terraform/README.md) renders HCL-authoritative
 narrow, broad and Deny-corrected policies with fixed approval and inventory

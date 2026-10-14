@@ -1,5 +1,9 @@
 # Exact approval contracts (Block 5)
 
+The optional [AWS collector](aws-collection.md) exports deployed policy files;
+contracts remain independently supplied intent. Raw check does not validate
+collection manifests, provider metadata or account-wide completeness.
+
 The [CI gate](ci.md) freezes this contract at the exact PR base revision.
 Proposed approval changes require separate review and cannot waive regressions.
 

@@ -1,5 +1,10 @@
 # Fixed-input policy comparisons (Block 9)
 
+The optional [AWS collector](aws-collection.md) can supply selected deployed
+before/after raw policies. Verify collection status and file hashes separately;
+diff neither authenticates manifests nor reconciles missing collection scope.
+Use exactly the same independent contract and candidate bytes on both sides.
+
 Block 10's [CI gate](ci.md) invokes this unchanged command with exact PR
 revisions and fixed base approval/candidates. Persistent findings still do not
 trigger regression exit 1. It is separate developer orchestration.
