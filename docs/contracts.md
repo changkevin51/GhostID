@@ -1,5 +1,8 @@
 # Exact approval contracts (Block 5)
 
+The [CI gate](ci.md) freezes this contract at the exact PR base revision.
+Proposed approval changes require separate review and cannot waive regressions.
+
 Block 9's [policy comparison](diff.md) holds this contract and candidate array
 fixed on both sides. Its exit 1 concerns newly introduced violations; persistent
 violations can remain in the after check while diff exits 0. Existing check

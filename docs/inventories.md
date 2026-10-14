@@ -1,5 +1,9 @@
 # Offline context inventories (Block 6)
 
+The [CI gate](ci.md) generates once from the PR base inventory and supplies the
+same candidate bytes to both comparisons. Proposed inventory changes cannot
+remove coverage; expanded coverage needs a separate current-policy review.
+
 [Diff](diff.md) accepts the same saved generated array for both raw policies.
 Generation rules stay unchanged; diff retains every supplied occurrence and
 does not reconcile separate inventories or automatically generate candidates.

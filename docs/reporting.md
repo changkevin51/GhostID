@@ -1,5 +1,9 @@
 # Readable counterexample reports (Block 7)
 
+The [CI collector](ci.md) preserves genuine JSON/text reports as artifacts and
+publishes a bounded metadata summary. It never prints raw child diagnostics or
+implements another evidence interpreter.
+
 Block 9's [diff reports](diff.md) add a regression summary and transition rows,
 then reuse this complete renderer separately for before and after policy
 evidence. Their policy pointer spaces stay distinct. Existing check text and

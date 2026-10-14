@@ -8,6 +8,8 @@
 - On Windows, if `go` is not on PATH, use `C:\Program Files\Go\bin\go.exe`.
 
 ## Conventions
+- Developer-only CI orchestration lives in internal/cigate and cmd/ghostid-ci; it invokes the unchanged base-built CLI, never matches policies or recalculates approval/transitions. Use exact event Git trees, regular blob inputs, frozen base configuration/contract/inventory and one generated candidate array for both formats. Reject missing/dirty/wrong build provenance and stale outputs. Control/helper/workflow changes require separate review; never adopt proposed controls or executables.
+- Code verification and the policy gate use isolated runners. Any nonzero helper result, incomplete collection or failed evidence delivery fails the hosted gate. Persistent violations retain regression exit 0 and must remain visible. Upload only narrow report artifacts, never snapshots/binaries/repositories. Initialization and hosted verification limits are in docs/ci.md.
 - Standard library only. No network calls, credentials, or SDKs.
 - Policy logic lives in `internal/policy`. `cmd/ghostid` only handles arguments, files, output and exit codes.
 - Exact contracts, role binding and candidate reporting live in `internal/check`; reuse `policy.Identity` and `policy.Evaluate`. Strict JSON decoding lives in `internal/input`, shared by every input parser.

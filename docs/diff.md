@@ -1,5 +1,9 @@
 # Fixed-input policy comparisons (Block 9)
 
+Block 10's [CI gate](ci.md) invokes this unchanged command with exact PR
+revisions and fixed base approval/candidates. Persistent findings still do not
+trigger regression exit 1. It is separate developer orchestration.
+
 ```text
 ghostid diff --before-policy <before.json> --after-policy <after.json> --contract <contract.json> --identities <candidates.json> --role <role-arn> [--format json|text]
 ```
@@ -421,7 +425,9 @@ or resource access. Subjects remain opaque strings.
 
 No saved-report parsing, baseline storage, Git history, automatic baseline,
 separate intent/candidate sets, policy merging, multi-role analysis, solving,
-CI/SARIF, severity/remediation, or live collection is included.
+SARIF, severity/remediation, or live collection is included in the diff command.
+Git revision acquisition and CI collection are provided separately by the
+[Block 10 helper](ci.md).
 [Check-plan](terraform-plans.md) remains unchanged; diff has no Terraform input
 or lifecycle mode. Future adapters may call the pure parsed-policy comparison
 core, but no such adapter is implemented here.

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "policy": "examples/ci/trust-policy.json",
+  "contract": "examples/ci/contract.json",
+  "inventory": "examples/ci/inventory.json",
+  "roleArn": "arn:aws:iam::123456789012:role/production-deploy"
+}

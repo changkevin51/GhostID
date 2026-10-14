@@ -1,5 +1,8 @@
 # Selected Terraform plan roles (Block 8)
 
+Block 10's [CI gate](ci.md) compares raw policy blobs independently of this
+adapter. It does not run Terraform or provision AWS resources.
+
 Block 9 adds [diff](diff.md) for two explicitly supplied raw trust policies.
 It is independent of this adapter and adds no diff-plan or Terraform lifecycle
 comparison. This command's extraction, envelope, binding, and exits stay unchanged.

@@ -1,0 +1,67 @@
+name: Code CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Code verification (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Ubuntu
+            runner: ubuntu-24.04
+          - platform: Windows
+            runner: windows-2025
+    steps:
+      - name: Acquire exact proposed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - name: Verify and build native executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $formatted = @(gofmt -l .)
+          $formatExit = $LASTEXITCODE
+          if ($formatExit -ne 0 -or $formatted.Count -ne 0) {
+            throw 'Formatting check failed'
+          }
+          go vet ./...
+          $vetExit = $LASTEXITCODE
+          if ($vetExit -ne 0) { throw 'Vet failed' }
+          $env:GOPROXY = 'off'
+          $env:GOTOOLCHAIN = 'local'
+          go test -count=1 ./...
+          $testExit = $LASTEXITCODE
+          if ($testExit -ne 0) { throw 'Tests failed' }
+          $suffix = if ($IsWindows) { '.exe' } else { '' }
+          go build -o "bin/ghostid$suffix" ./cmd/ghostid
+          $buildExit = $LASTEXITCODE
+          if ($buildExit -ne 0) { throw 'CLI build failed' }
+          go build -o "bin/ghostid-ci$suffix" ./cmd/ghostid-ci
+          $helperExit = $LASTEXITCODE
+          if ($helperExit -ne 0) { throw 'CI helper build failed' }

@@ -4,7 +4,7 @@ GhostID is an offline security CLI for GitHub Actions OIDC federation into AWS
 IAM roles. Its central question is whether a role's actual trust configuration
 admits an identity outside the set the organization explicitly approved.
 
-**Status: Block 9.** `eval` evaluates one supplied context against the supported
+**Status: Block 10.** `eval` evaluates one supplied context against the supported
 trust-policy subset. `check` compares a nonempty supplied candidate list with
 an exact approval contract for one declared role, identifying admitted identities
 outside that approved set. The evaluator supports combined `StringEquals` and
@@ -20,6 +20,13 @@ and runs the same checker. `diff` compares two raw policies under one fixed
 contract and candidate set, reporting added/removed access and new, persistent,
 or resolved violations. Its regression exit 1 concerns new violations only.
 AWS verification remains future work.
+
+Code CI verifies proposed code natively on Ubuntu and Windows. A separate PR
+policy regression gate uses exact event base/head Git revisions, a base-built
+evaluator, and frozen base approval/inventory controls. The dedicated
+[synthetic example](examples/ci/README.md) is undeployed. See [CI setup and
+rollout](docs/ci.md) before requiring the new check: initialization needs separate
+review, and a no-new result can still contain persistent violations.
 
 It uses only the Go standard library and needs no network access or credentials.
 

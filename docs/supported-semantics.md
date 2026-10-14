@@ -1,4 +1,7 @@
-# Supported semantics (Blocks 1–9)
+# Supported semantics (Blocks 1–10)
+
+Block 10's [CI orchestration](ci.md) invokes the unchanged base-built evaluator.
+It adds no IAM semantics, claims or proof beyond the fixed finite candidates.
 
 Block 9's [raw policy comparison](diff.md) evaluates this same subset twice
 under fixed approval and candidates. It adds no IAM semantics or universal
