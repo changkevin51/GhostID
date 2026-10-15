@@ -1,4 +1,7 @@
-# Supported semantics (Blocks 1–10)
+# Supported semantics
+
+This is the authoritative policy subset for every core command. Blocks 1–4
+defined it; later blocks reuse it unchanged and add no IAM semantics.
 
 Block 10's [CI orchestration](ci.md) invokes the unchanged base-built evaluator.
 It adds no IAM semantics, claims or proof beyond the fixed finite candidates.
@@ -447,6 +450,165 @@ repository may use a different mode or custom template. The generator constructs
 declared formats; policy and contract comparison still treat subjects as opaque
 strings and draw no reachability conclusions from their structure.
 
+## Worked `eval` examples
+
+Run these from the repository root after building `bin/ghostid`. They use the
+synthetic fixtures in `testdata/`; the editable end-to-end walkthrough is the
+[playground](../examples/playground/README.md).
+
+The fixtures live in `testdata/`. In PowerShell, use `.\bin\ghostid.exe` and
+`$LASTEXITCODE` in place of `./bin/ghostid` and `$?`.
+
+```sh
+# Exact match: decision "matches_trust", exit 0
+./bin/ghostid eval --policy testdata/policies/prod-main.json --identity testdata/identities/prod-main.json; echo $?
+
+# Different repository: decision "does_not_match_trust" (sub check false), exit 0
+./bin/ghostid eval --policy testdata/policies/prod-main.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Broaden to the organization on main: decision "matches_trust", exit 0
+./bin/ghostid eval --policy testdata/policies/org-wildcard-stringlike.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Narrow again to production, any branch: decision "does_not_match_trust", exit 0
+./bin/ghostid eval --policy testdata/policies/prod-any-branch-stringlike.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Unsupported StringNotLike operator: decision "indeterminate", exit 2
+./bin/ghostid eval --policy testdata/policies/stringnotlike.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Non-ASCII supplied value in a wildcard clause: decision "indeterminate", exit 2
+./bin/ghostid eval --policy testdata/policies/prod-any-branch-stringlike.json --identity testdata/identities/prod-unicode-branch.json; echo $?
+
+# Malformed policy: diagnostic on stderr, empty stdout, exit 3
+./bin/ghostid eval --policy testdata/policies/malformed.json --identity testdata/identities/prod-main.json; echo $?
+```
+
+Example output for the second command:
+
+```json
+{
+  "decision": "does_not_match_trust",
+  "scope": "supplied_identity",
+  "statement": "/Statement/0",
+  "reason": "supplied context differs from the statement in: sub StringEquals",
+  "checks": [
+    { "field": "providerArn", "pointer": "/Statement/0/Principal/Federated", "match": true },
+    { "field": "aud", "operator": "StringEquals", "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:aud", "match": true },
+    { "field": "sub", "operator": "StringEquals", "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub", "match": false }
+  ],
+  "resolution": "no_allow_match",
+  "effect": "Allow"
+}
+```
+
+(The actual output is the same JSON with each check spread over several lines.)
+
+The same experimental context is rejected by the exact production subject,
+admitted by `repo:ghostid-lab/*:ref:refs/heads/main`, and rejected again by
+`repo:ghostid-lab/production-deploy:ref:refs/heads/*`. Each condition check names
+its operator. If a claim appears under both operators, both clauses must match.
+
+`StringLike` is case-sensitive and matches the entire string: `*` matches zero
+or more characters and `?` matches one. Wildcard patterns and their supplied
+values must be ASCII. Literal Unicode without wildcards compares exactly;
+non-ASCII wildcard cases are `indeterminate` with no checks.
+
+### Alternatives and multiple statements
+
+Values inside one condition array are alternatives (OR). Distinct condition
+clauses combine with AND. Each statement checks its own provider, audience, and
+subject. A matching Deny overrides every Allow; otherwise any matching Allow
+admits the context.
+
+```sh
+# One allowed subject rejects release: does_not_match_trust, exit 0
+./bin/ghostid eval --policy testdata/policies/prod-main.json --identity testdata/identities/prod-release.json; echo $?
+
+# A later value alternative admits release: matches_trust, exit 0
+./bin/ghostid eval --policy testdata/policies/prod-main-release.json --identity testdata/identities/prod-release.json; echo $?
+
+# A later Allow statement admits experimental: matches_trust, exit 0
+./bin/ghostid eval --policy testdata/policies/prod-or-experimental.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Mixing the audience from one statement with the subject from another fails
+./bin/ghostid eval --policy testdata/policies/cross-statement-audiences.json --identity testdata/identities/experimental-main.json; echo $?
+
+# A matching Allow plus a matching Deny: explicit_deny, exit 0
+./bin/ghostid eval --policy testdata/policies/allow-plus-deny.json --identity testdata/identities/prod-main.json; echo $?
+
+# A matching Allow plus unsupported semantics: indeterminate, exit 2
+./bin/ghostid eval --policy testdata/policies/allow-plus-unsupported.json --identity testdata/identities/prod-main.json; echo $?
+```
+
+The release example's subject check reports the aggregate OR outcome and both
+original alternative indices:
+
+```json
+{
+  "field": "sub",
+  "operator": "StringEquals",
+  "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub",
+  "match": true,
+  "alternatives": [
+    { "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub/0", "match": false },
+    { "pointer": "/Statement/0/Condition/StringEquals/token.actions.githubusercontent.com:sub/1", "match": true }
+  ]
+}
+```
+
+One statement retains the flat `statement` and `checks` fields. Multiple
+statements instead use `statements`, with a `statement` pointer, `effect`, `match`, and
+complete `checks` for each group. The experimental example reports Statement 0
+as false and Statement 1 as true; the top-level decision is `matches_trust`.
+All groups and alternatives appear in source order, including failed and
+duplicate alternatives. Scalar checks omit `alternatives`.
+
+The entire policy and every recognized wildcard alternative must be supported
+before a decision is made. A matching alternative or statement cannot hide a
+variable, malformed item, unsupported Deny, or non-ASCII wildcard case elsewhere.
+Indeterminate results omit checks, groups, and definitive Effect/resolution metadata.
+
+### Explicit Deny and resolution
+
+A Deny uses the same supported provider, action and complete audience/subject
+conditions as an Allow. Its conditions match normally; they are not inverted.
+
+| Resolution | Decision | Meaning |
+|---|---|---|
+| `explicit_deny` | `does_not_match_trust` | at least one Deny matches |
+| `allow_match` | `matches_trust` | an Allow matches and no Deny matches |
+| `no_allow_match` | `does_not_match_trust` | neither effect matches |
+
+Every supported result includes `resolution`. Single-statement results add
+top-level `effect`; grouped results label each statement's effect. Explicit
+denial adds `denied_by` with every matching Deny's source pointer, including
+duplicates at separate locations. All statement evidence remains visible,
+including matching Allows overridden by a Deny. A statement's `match` describes
+applicability, so every check in a matching Deny can be true even though the
+policy decision is negative. A Deny-only policy is supported and cannot admit a
+context by itself.
+
+```sh
+# Experimental matches the broad Allow, but the exact Deny overrides it
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Production still matches the Allow: allow_match, exit 0
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental.json --identity testdata/identities/prod-main.json; echo $?
+
+# Reversing the statements preserves the decision: explicit_deny, exit 0
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental-reversed.json --identity testdata/identities/experimental-main.json; echo $?
+
+# Another organization matches neither statement: no_allow_match, exit 0
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental.json --identity testdata/identities/other-org-main.json; echo $?
+
+# Unsupported Deny condition prevents a resolution: indeterminate, exit 2
+./bin/ghostid eval --policy testdata/policies/org-main-except-experimental-unsupported.json --identity testdata/identities/experimental-main.json; echo $?
+```
+
+The first command reports `denied_by: ["/Statement/1"]`; the reversed policy
+reports `["/Statement/0"]`. Both retain a matching Allow in grouped evidence.
+Incomplete Denies, unconditional Denies and negative operators remain outside
+the supported subset. Policy and Unicode support checks precede resolution.
+
 ## References
 
 - [AWS condition operators](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html)
@@ -464,7 +626,7 @@ strings and draw no reachability conclusions from their structure.
 - [GitHub OIDC with AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
 
 
-The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authoritative
+The [Block 11 Terraform lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md) constructs HCL-authoritative
 policies with fixed contract/inventory inputs and prepares genuine account-free
 saved plans. Its developer helper is separate from the public CLI; optional cloud
 deployment and OIDC/STS verification require separate work.

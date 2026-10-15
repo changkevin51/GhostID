@@ -1,0 +1,892 @@
+{
+  "version": 1,
+  "defaults": {
+    "role": "arn:aws:iam::123456789012:role/production-deploy",
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com"
+  },
+  "cases": [
+    {
+      "id": "G1.two-repos.generate", "category": "generation",
+      "provenance": "Block 15 synthetic inventory; rows hand-derived from docs/inventories.md subject table and source order",
+      "command": "generate", "inventory": "internal/evaluation/testdata/corpus/two-repos.inventory.json",
+      "expect": {"exit": 0, "rows": [
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"},
+        {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"}
+      ]}
+    },
+    {
+      "id": "G2.six.generate", "category": "generation",
+      "provenance": "Reused Block 6 fixture; branch/tag/environment/pull_request legacy forms from docs/inventories.md",
+      "command": "generate", "inventory": "testdata/inventories/six-contexts.json",
+      "expect": {"exit": 0, "rows": [
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"},
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/feature/demo"},
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/tags/v1"},
+        {"sub": "repo:ghostid-lab/production-deploy:environment:production"},
+        {"sub": "repo:ghostid-lab/production-deploy:pull_request"},
+        {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"}
+      ]}
+    },
+    {
+      "id": "G3.contexts.generate", "category": "generation",
+      "provenance": "Block 15 synthetic inventory; 16 pre-deduplication rows (2 identical audiences x 8 contexts); colon-to-%3A collision of A:B and literal A%3AB, Unicode, immutable IDs; first occurrence retained (docs/inventories.md)",
+      "command": "generate", "inventory": "internal/evaluation/testdata/corpus/contexts.inventory.json",
+      "expect": {"exit": 0, "rows": [
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/feature/demo"},
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/tags/v1"},
+        {"sub": "repo:ghostid-lab/production-deploy:environment:A%3AB"},
+        {"sub": "repo:ghostid-lab/production-deploy:environment:d\u00e9ploiement"},
+        {"sub": "repo:ghostid-lab/production-deploy:pull_request"},
+        {"sub": "repo:ghostid-lab@123456/experimental@987654:ref:refs/heads/main"},
+        {"sub": "repo:ghostid-lab@123456/experimental@987654:environment:Production%3AV1"}
+      ]}
+    },
+    {
+      "id": "G4.cap-exact.generate", "category": "generation_cap",
+      "provenance": "Block 15 synthetic inventory; 100 identical audiences x 100 identical contexts = 10,000 rows before deduplication, exactly the cap, one unique tuple",
+      "command": "generate", "inventory": "internal/evaluation/testdata/corpus/cap-exact.inventory.json",
+      "expect": {"exit": 0, "rows": [
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"}
+      ]}
+    },
+    {
+      "id": "G5.cap-over.generate", "category": "generation_cap",
+      "provenance": "Block 15 synthetic inventory; 100 x 101 = 10,100 rows before deduplication exceeds the cap even though only one tuple is unique",
+      "command": "generate", "inventory": "internal/evaluation/testdata/corpus/cap-over.inventory.json",
+      "expect": {"exit": 3, "stderr_pointer": "/repositories/0/contexts"}
+    },
+    {
+      "id": "G6.invalid-later.generate", "category": "malformed",
+      "provenance": "Reused Block 6 fixture; later context lacks name (docs/inventories.md validates the entire inventory before emission)",
+      "command": "generate", "inventory": "testdata/inventories/invalid-later-context.json",
+      "expect": {"exit": 3, "stderr_pointer": "/repositories/1/contexts/1/name"}
+    },
+    {
+      "id": "G7.invalid-later.blocked-check", "category": "runner_blocking",
+      "provenance": "Runner property: consumption depending on a failed generation must never run or use empty/stale candidates",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G6.invalid-later.generate"},
+      "expect": {"blocked_by": "G6.invalid-later.generate"}
+    },
+    {
+      "id": "G8.unicode.generate", "category": "generation",
+      "provenance": "Reused Block 6 fixture; Unicode branch retained unchanged",
+      "command": "generate", "inventory": "testdata/inventories/unicode-boundary.json",
+      "expect": {"exit": 0, "rows": [
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"},
+        {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/d\u00e9ploiement"},
+        {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"}
+      ]}
+    },
+    {
+      "id": "G9.playground.generate", "category": "generation",
+      "provenance": "Editable playground inventory; legacy branch subjects",
+      "command": "generate", "inventory": "examples/playground/inventory.json",
+      "expect": {"exit": 0, "rows": [
+        {"sub": "repo:demo-org/deploy-app:ref:refs/heads/main"},
+        {"sub": "repo:demo-org/deploy-app:ref:refs/heads/feature/demo"},
+        {"sub": "repo:demo-org/research-app:ref:refs/heads/main"}
+      ]}
+    },
+
+    {
+      "id": "M1.minimal.check.narrow", "category": "exact_trust",
+      "provenance": "Required minimal two-repository table; exact StringEquals admits production main only",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 2, "approved_access": 1, "violations": 0, "not_admitted": 1, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "M2.minimal.check.broad", "category": "broad_trust",
+      "provenance": "Required minimal two-repository table; organization main wildcard admits unapproved experimental",
+      "command": "check", "policy": "testdata/policies/org-wildcard-stringlike.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 2, "approved_access": 1, "violations": 1, "not_admitted": 0, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "M3.minimal.check.corrected", "category": "deny_correction",
+      "provenance": "Required minimal two-repository table; exact experimental Deny overrides the broad Allow",
+      "command": "check", "policy": "testdata/policies/org-main-except-experimental.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 2, "approved_access": 1, "violations": 0, "not_admitted": 1, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]}
+        ]}
+    },
+    {
+      "id": "M4.minimal.diff.narrow-broad", "category": "regression_added",
+      "provenance": "Required diff expectation: one access added and one new violation under the frozen contract/candidates (docs/diff.md)",
+      "command": "diff", "before_policy": "testdata/policies/prod-main.json", "after_policy": "testdata/policies/org-wildcard-stringlike.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 1, "status": "new_violations_found",
+        "counts": {"compared": 2, "access_added": 1, "access_removed": 0, "unchanged_admitted": 1, "unchanged_not_admitted": 0, "indeterminate": 0, "new_violations": 1, "resolved_violations": 0, "persistent_violations": 0, "no_violation": 1},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "access_added", "violation": "new_violation"}],
+        "before_status": "no_violations_found", "after_status": "violations_found", "after_violations": 1}
+    },
+    {
+      "id": "M5.minimal.diff.broad-corrected", "category": "regression_resolved",
+      "provenance": "Required diff expectation: one access removed and one resolved violation",
+      "command": "diff", "before_policy": "testdata/policies/org-wildcard-stringlike.json", "after_policy": "testdata/policies/org-main-except-experimental.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 0, "status": "no_new_violations_found",
+        "counts": {"compared": 2, "access_added": 0, "access_removed": 1, "unchanged_admitted": 1, "unchanged_not_admitted": 0, "indeterminate": 0, "new_violations": 0, "resolved_violations": 1, "persistent_violations": 0, "no_violation": 1},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "access_removed", "violation": "resolved_violation"}],
+        "before_status": "violations_found", "after_status": "no_violations_found", "after_violations": 0}
+    },
+    {
+      "id": "M6.minimal.diff.broad-broad", "category": "regression_persistent",
+      "provenance": "Required diff expectation: persistent violation retained, no new violation, exit 0 is not compliance",
+      "command": "diff", "before_policy": "testdata/policies/org-wildcard-stringlike.json", "after_policy": "testdata/policies/org-wildcard-stringlike.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 0, "status": "no_new_violations_found",
+        "counts": {"compared": 2, "access_added": 0, "access_removed": 0, "unchanged_admitted": 2, "unchanged_not_admitted": 0, "indeterminate": 0, "new_violations": 0, "resolved_violations": 0, "persistent_violations": 1, "no_violation": 1},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "unchanged_admitted", "violation": "persistent_violation"}],
+        "before_status": "violations_found", "after_status": "violations_found", "after_violations": 1}
+    },
+    {
+      "id": "M7.minimal.diff.narrow-narrow", "category": "regression_unchanged",
+      "provenance": "Identical supported policies produce only unchanged transitions",
+      "command": "diff", "before_policy": "testdata/policies/prod-main.json", "after_policy": "testdata/policies/prod-main.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 0, "status": "no_new_violations_found",
+        "counts": {"compared": 2, "access_added": 0, "access_removed": 0, "unchanged_admitted": 1, "unchanged_not_admitted": 1, "indeterminate": 0, "new_violations": 0, "resolved_violations": 0, "persistent_violations": 0, "no_violation": 2},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "unchanged_not_admitted", "violation": "no_violation"}],
+        "before_status": "no_violations_found", "after_status": "no_violations_found", "after_violations": 0}
+    },
+
+    {
+      "id": "X1.six.check.narrow", "category": "exact_trust",
+      "provenance": "Larger six-context fixture with its own declared counts",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G2.six.generate"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 6, "approved_access": 1, "violations": 0, "not_admitted": 5, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/tags/v1", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:environment:production", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:pull_request", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "X2.six.check.broad", "category": "broad_trust",
+      "provenance": "Organization main wildcard admits only main-branch subjects; experimental /5 is the counterexample",
+      "command": "check", "policy": "testdata/policies/org-wildcard-stringlike.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G2.six.generate"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 6, "approved_access": 1, "violations": 1, "not_admitted": 4, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/tags/v1", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:environment:production", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:pull_request", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "X3.six.check.corrected", "category": "deny_correction",
+      "provenance": "Deny correction on the six-context fixture",
+      "command": "check", "policy": "testdata/policies/org-main-except-experimental.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G2.six.generate"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 6, "approved_access": 1, "violations": 0, "not_admitted": 5, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/tags/v1", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:environment:production", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:pull_request", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]}
+        ]}
+    },
+    {
+      "id": "X4.six.check.unsupported", "category": "unsupported",
+      "provenance": "StringNotLike is outside the supported subset; every row indeterminate (docs/supported-semantics.md)",
+      "command": "check", "policy": "testdata/policies/stringnotlike.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G2.six.generate"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "counts": {"checked": 6, "approved_access": 0, "violations": 0, "not_admitted": 0, "indeterminate": 6},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/feature/demo", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/tags/v1", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/production-deploy:environment:production", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/production-deploy:pull_request", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]}
+        ]}
+    },
+    {
+      "id": "X5.six.diff.narrow-broad", "category": "regression_added",
+      "provenance": "Six-context regression with its own declared counts",
+      "command": "diff", "before_policy": "testdata/policies/prod-main.json", "after_policy": "testdata/policies/org-wildcard-stringlike.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"generated": "G2.six.generate"},
+      "expect": {"exit": 1, "status": "new_violations_found",
+        "counts": {"compared": 6, "access_added": 1, "access_removed": 0, "unchanged_admitted": 1, "unchanged_not_admitted": 4, "indeterminate": 0, "new_violations": 1, "resolved_violations": 0, "persistent_violations": 0, "no_violation": 5},
+        "changes": [
+          {"access": "unchanged_admitted", "violation": "no_violation"},
+          {"access": "unchanged_not_admitted", "violation": "no_violation"},
+          {"access": "unchanged_not_admitted", "violation": "no_violation"},
+          {"access": "unchanged_not_admitted", "violation": "no_violation"},
+          {"access": "unchanged_not_admitted", "violation": "no_violation"},
+          {"access": "access_added", "violation": "new_violation"}
+        ],
+        "before_status": "no_violations_found", "after_status": "violations_found", "after_violations": 1}
+    },
+
+    {
+      "id": "S1.semantics.check.exact", "category": "mismatched_fields",
+      "provenance": "Block 15 candidates: wrong provider /3, wrong audience /4 and subject case variant /5 do not match exact StringEquals",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 0, "not_admitted": 9, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S2.semantics.check.alternatives", "category": "alternatives_or",
+      "provenance": "Subject value array alternatives combine with OR; release matches alternative 1",
+      "command": "check", "policy": "testdata/policies/prod-main-release.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 1, "not_admitted": 8, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S3.semantics.check.statements", "category": "multiple_statements_or",
+      "provenance": "Any matching Allow statement admits; duplicate experimental occurrence /7 is retained as a separate row",
+      "command": "check", "policy": "testdata/policies/prod-or-experimental.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 2, "not_admitted": 7, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/1"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/1"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S4.semantics.check.statement-local-and", "category": "and_within_statement",
+      "provenance": "Provider, audience and subject must match within one statement; audience from one statement cannot combine with subject from another",
+      "command": "check", "policy": "testdata/policies/cross-statement-audiences.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 1, "not_admitted": 8, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/1"]},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S5.semantics.check.broad", "category": "broad_trust",
+      "provenance": "Case-sensitive whole-string StringLike: repository case variant /5 and literal-star subject /9 match the wildcard; owner case variant /6 does not",
+      "command": "check", "policy": "testdata/policies/org-wildcard-stringlike.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 4, "not_admitted": 5, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "S6.semantics.check.deny-precedence", "category": "deny_precedence",
+      "provenance": "Exact experimental Deny overrides the broad Allow for /2 and /7 only; the broad pattern still admits /5 and /9",
+      "command": "check", "policy": "testdata/policies/org-main-except-experimental.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 2, "not_admitted": 7, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "S7.semantics.check.deny-precedence-reversed", "category": "deny_precedence",
+      "provenance": "Statement order does not change Deny precedence; pointers follow source order",
+      "command": "check", "policy": "testdata/policies/org-main-except-experimental-reversed.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 2, "not_admitted": 7, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/0"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/1"]},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/0"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/1"]}
+        ]}
+    },
+    {
+      "id": "S8.semantics.check.approved-but-denied", "category": "approved_but_denied",
+      "provenance": "Contract is an upper bound: the approved production identity denied by a matching Deny is not_admitted, not a violation",
+      "command": "check", "policy": "testdata/policies/allow-plus-deny.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 10, "approved_access": 0, "violations": 0, "not_admitted": 10, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S9.semantics.check.deny-only", "category": "deny_precedence",
+      "provenance": "A Deny-only object-form policy admits nothing; matching rows are explicit_deny at /Statement",
+      "command": "check", "policy": "testdata/policies/deny-experimental.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 10, "approved_access": 0, "violations": 0, "not_admitted": 10, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S10.semantics.check.normalized", "category": "exact_trust",
+      "provenance": "Object Statement form with singleton Federated/Action/value arrays is equivalent to the scalar exact policy",
+      "command": "check", "policy": "testdata/policies/normalized-single.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 0, "not_admitted": 9, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "S11.semantics.check.literal-contract-wildcard", "category": "literal_wildcard",
+      "provenance": "Block 15 contract approving the literal subject repo:ghostid-lab/*:ref:refs/heads/main; contract * is literal, so production main is not approved",
+      "command": "check", "policy": "testdata/policies/org-wildcard-stringlike.json", "contract": "internal/evaluation/testdata/corpus/literal-wildcard.contract.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 4, "not_admitted": 5, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"}
+        ]}
+    },
+    {
+      "id": "S12.semantics.check.approved-and-denied-experimental", "category": "approved_but_denied",
+      "provenance": "Contract approves production and experimental main; experimental is denied so it is not_admitted and approved, never a violation",
+      "command": "check", "policy": "testdata/policies/org-main-except-experimental.json", "contract": "testdata/contracts/prod-and-experimental.json",
+      "identities": {"file": "internal/evaluation/testdata/corpus/semantics.candidates.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 10, "approved_access": 1, "violations": 2, "not_admitted": 7, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": true, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]},
+          {"providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]},
+          {"sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": true, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]},
+          {"aud": "https://github.com/ghostid-lab", "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/*:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "S13.semantics.eval.explicit-deny", "category": "deny_precedence",
+      "provenance": "Single-context eval: matching Allow and matching Deny resolve to explicit_deny",
+      "command": "eval", "policy": "testdata/policies/org-main-except-experimental.json", "identity": "testdata/identities/experimental-main.json",
+      "expect": {"exit": 0, "decision": "does_not_match_trust", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]}
+    },
+
+    {
+      "id": "U1.unicode.check.broad", "category": "mixed_known_indeterminate",
+      "provenance": "Non-ASCII value for an ASCII wildcard is indeterminate at the StringLike pointer; the known experimental violation is retained",
+      "command": "check", "policy": "testdata/policies/org-wildcard-stringlike.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G8.unicode.generate"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "counts": {"checked": 3, "approved_access": 1, "violations": 1, "not_admitted": 0, "indeterminate": 1},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/d\u00e9ploiement", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringLike/token.actions.githubusercontent.com:sub"]},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "U2.unicode.check.exact", "category": "unicode_boundary",
+      "provenance": "Exact StringEquals compares accepted Unicode literally; no wildcard boundary applies",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G8.unicode.generate"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 3, "approved_access": 1, "violations": 0, "not_admitted": 2, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/d\u00e9ploiement", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "U3.unicode.diff.narrow-broad", "category": "mixed_known_indeterminate",
+      "provenance": "Either side indeterminate makes both transition fields indeterminate; the known new violation is retained (docs/diff.md)",
+      "command": "diff", "before_policy": "testdata/policies/prod-main.json", "after_policy": "testdata/policies/org-wildcard-stringlike.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"generated": "G8.unicode.generate"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "counts": {"compared": 3, "access_added": 1, "access_removed": 0, "unchanged_admitted": 1, "unchanged_not_admitted": 0, "indeterminate": 1, "new_violations": 1, "resolved_violations": 0, "persistent_violations": 0, "no_violation": 1},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "indeterminate", "violation": "indeterminate"}, {"access": "access_added", "violation": "new_violation"}],
+        "before_status": "no_violations_found", "after_status": "indeterminate", "after_violations": 1}
+    },
+    {
+      "id": "U4.minimal.check.allow-plus-unsupported", "category": "unsupported",
+      "provenance": "A matching supported Allow cannot hide an unsupported statement elsewhere; whole policy is indeterminate",
+      "command": "check", "policy": "testdata/policies/allow-plus-unsupported.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "counts": {"checked": 2, "approved_access": 0, "violations": 0, "not_admitted": 0, "indeterminate": 2},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "indeterminate", "unsupported": ["/Statement/1/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/1/Condition/StringNotLike"]}
+        ]}
+    },
+    {
+      "id": "U5.minimal.check.deny-plus-unsupported", "category": "unsupported",
+      "provenance": "A matching Deny cannot resolve the policy before every statement is supported",
+      "command": "check", "policy": "testdata/policies/deny-plus-unsupported.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"generated": "G1.two-repos.generate"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "counts": {"checked": 2, "approved_access": 0, "violations": 0, "not_admitted": 0, "indeterminate": 2},
+        "rows": [
+          {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "indeterminate", "unsupported": ["/Statement/1/Condition/StringNotLike"]},
+          {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/1/Condition/StringNotLike"]}
+        ]}
+    },
+    {
+      "id": "U6.unicode.eval.wildcard", "category": "unicode_boundary",
+      "provenance": "Single-context eval of a non-ASCII value against an ASCII wildcard is indeterminate",
+      "command": "eval", "policy": "testdata/policies/prod-any-branch-stringlike.json", "identity": "testdata/identities/prod-unicode-branch.json",
+      "expect": {"exit": 2, "decision": "indeterminate", "unsupported": ["/Statement/0/Condition/StringLike/token.actions.githubusercontent.com:sub"]}
+    },
+
+    {
+      "id": "E1.check.malformed-policy", "category": "malformed",
+      "provenance": "Malformed JSON policy is an input error with no report",
+      "command": "check", "policy": "testdata/policies/malformed.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3}
+    },
+    {
+      "id": "E2.check.invalid-statement", "category": "malformed",
+      "provenance": "A matching statement cannot hide a later non-object statement item (type error)",
+      "command": "check", "policy": "testdata/policies/matching-plus-invalid-statement.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3}
+    },
+    {
+      "id": "E3.check.invalid-later-candidate", "category": "malformed",
+      "provenance": "All candidates are validated before any row is reported",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/invalid-later-entry.json"},
+      "expect": {"exit": 3, "stderr_pointer": "/1"}
+    },
+    {
+      "id": "E4.check.invalid-later-contract", "category": "malformed",
+      "provenance": "Every approved entry is validated before analysis",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/invalid-later-entry.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3, "stderr_pointer": "/approvedIdentities/1"}
+    },
+    {
+      "id": "E5.check.role-mismatch", "category": "binding",
+      "provenance": "Declared role must exactly equal the contract role",
+      "command": "check", "policy": "testdata/policies/prod-main.json", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"}, "role": "arn:aws:iam::123456789012:role/other",
+      "expect": {"exit": 3}
+    },
+    {
+      "id": "E6.eval.missing-sub", "category": "malformed",
+      "provenance": "Identity missing sub is an input error, not a negative decision",
+      "command": "eval", "policy": "testdata/policies/prod-main.json", "identity": "testdata/identities/missing-sub.json",
+      "expect": {"exit": 3}
+    },
+    {
+      "id": "E7.diff.malformed-after", "category": "malformed",
+      "provenance": "Diff validates both policies before evaluating either side",
+      "command": "diff", "before_policy": "testdata/policies/prod-main.json", "after_policy": "testdata/policies/malformed.json",
+      "contract": "testdata/contracts/prod-main.json", "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3}
+    },
+
+    {
+      "id": "T1.plan.narrow", "category": "terraform_extraction",
+      "provenance": "Synthetic plan fixture; selected current resource change.after policy is exact production main with known matching ARN",
+      "command": "check-plan", "plan": "testdata/plans/narrow.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "no_violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 0, "not_admitted": 1, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+          ]}}
+    },
+    {
+      "id": "T2.plan.broad", "category": "terraform_extraction",
+      "provenance": "Synthetic plan; after policy is the organization wildcard (before is never used)",
+      "command": "check-plan", "plan": "testdata/plans/broad.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 1, "not_admitted": 0, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+          ]}}
+    },
+    {
+      "id": "T3.plan.deny-corrected", "category": "terraform_extraction",
+      "provenance": "Synthetic plan; after policy adds the exact experimental Deny",
+      "command": "check-plan", "plan": "testdata/plans/deny-corrected.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "no_violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 0, "not_admitted": 1, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]}
+          ]}}
+    },
+    {
+      "id": "T4.plan.unknown-policy", "category": "terraform_unknown",
+      "provenance": "after_unknown marks the policy unknown; placeholder and before policy are ignored; check=null (docs/terraform-plans.md example)",
+      "command": "check-plan", "plan": "testdata/plans/unknown-policy.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [{"code": "policy_unknown", "pointer": "/resource_changes/0/change/after_unknown/assume_role_policy"}],
+        "check_null": true}
+    },
+    {
+      "id": "T5.plan.sensitive-policy", "category": "terraform_sensitive",
+      "provenance": "Sensitive consumed policy is never parsed; known nonsensitive ARN still binds; check=null",
+      "command": "check-plan", "plan": "testdata/plans/sensitive-policy.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [{"code": "sensitive_policy", "pointer": "/resource_changes/0/change/after_sensitive/assume_role_policy"}],
+        "check_null": true}
+    },
+    {
+      "id": "T6.plan.sensitive-arn", "category": "terraform_sensitive",
+      "provenance": "Sensitive consumed ARN is never bound or displayed; binding metadata omitted; no candidate evaluation",
+      "command": "check-plan", "plan": "testdata/plans/sensitive-arn.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": null},
+        "issues": [{"code": "sensitive_role_arn", "pointer": "/resource_changes/0/change/after_sensitive/arn"}],
+        "check_null": true}
+    },
+    {
+      "id": "T7.plan.create-unknown-arn", "category": "terraform_binding",
+      "provenance": "Unknown final ARN on create: known policy is checked with declared_role_only binding",
+      "command": "check-plan", "plan": "testdata/plans/create-unknown-arn.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "declared_role_only"},
+        "issues": [],
+        "check": {"status": "violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 1, "not_admitted": 0, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+          ]}}
+    },
+    {
+      "id": "T8.plan.errored-broad", "category": "terraform_extraction",
+      "provenance": "errored=true forces overall indeterminate while retaining the usable nested violation",
+      "command": "check-plan", "plan": "testdata/plans/errored-broad.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [{"code": "plan_errored", "pointer": "/errored"}],
+        "check": {"status": "violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 1, "not_admitted": 0, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+          ]}}
+    },
+    {
+      "id": "T9.plan.unsupported-policy", "category": "unsupported",
+      "provenance": "Known policy outside the subset flows into ordinary checker indeterminate rows, not an adapter issue",
+      "command": "check-plan", "plan": "testdata/plans/unsupported-policy.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 2, "status": "indeterminate",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "indeterminate",
+          "counts": {"checked": 2, "approved_access": 0, "violations": 0, "not_admitted": 0, "indeterminate": 2},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "indeterminate", "unsupported": ["/Statement/0/Condition/StringNotLike"]}
+          ]}}
+    },
+    {
+      "id": "T10.plan.multiple-resources", "category": "terraform_selection",
+      "provenance": "Exact address selects the second (narrow) entry, never the first broad role",
+      "command": "check-plan", "plan": "testdata/plans/multiple-resources.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "source": {"resource_pointer": "/resource_changes/1", "policy_pointer": "/resource_changes/1/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "no_violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 0, "not_admitted": 1, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+          ]}}
+    },
+    {
+      "id": "T11.plan.deposed-current", "category": "terraform_selection",
+      "provenance": "Deposed record first is skipped; current narrow record second is selected",
+      "command": "check-plan", "plan": "testdata/plans/deposed-current.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "source": {"resource_pointer": "/resource_changes/1", "policy_pointer": "/resource_changes/1/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "no_violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 0, "not_admitted": 1, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+          ]}}
+    },
+    {
+      "id": "T12.plan.module-role", "category": "terraform_selection",
+      "provenance": "Opaque exact nested-module/for_each address; after policy is broad",
+      "command": "check-plan", "plan": "testdata/plans/module-role.json", "resource": "module.delivery[0].module.roles.aws_iam_role.deploy[\"production\"]", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 1, "status": "violations_found",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "violations_found",
+          "counts": {"checked": 2, "approved_access": 1, "violations": 1, "not_admitted": 0, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:ghostid-lab/experimental:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+          ]}}
+    },
+    {
+      "id": "T13.plan.arn-mismatch", "category": "terraform_binding",
+      "provenance": "Known planned ARN differs from the declared contract role: binding error, no report",
+      "command": "check-plan", "plan": "testdata/plans/arn-mismatch.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3}
+    },
+    {
+      "id": "T14.plan.malformed-policy", "category": "malformed",
+      "provenance": "Invalid embedded policy JSON is an input error",
+      "command": "check-plan", "plan": "testdata/plans/malformed-policy.json", "resource": "aws_iam_role.deploy", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3}
+    },
+    {
+      "id": "T15.plan.missing-resource", "category": "terraform_selection",
+      "provenance": "No current resource at the requested exact address: selection error",
+      "command": "check-plan", "plan": "testdata/plans/narrow.json", "resource": "aws_iam_role.missing", "contract": "testdata/contracts/prod-main.json",
+      "identities": {"file": "testdata/candidates/prod-and-experimental.json"},
+      "expect": {"exit": 3}
+    },
+
+    {
+      "id": "P1.playground.check.narrow", "category": "playground",
+      "provenance": "Demo step 4; playground contract approves deploy-app main only",
+      "command": "check", "policy": "examples/playground/policy-narrow.json", "contract": "examples/playground/contract.json",
+      "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 3, "approved_access": 1, "violations": 0, "not_admitted": 2, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:demo-org/deploy-app:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:demo-org/deploy-app:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:demo-org/research-app:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"}
+        ]}
+    },
+    {
+      "id": "P2.playground.check.broad", "category": "playground",
+      "provenance": "Demo step 5; research-app main is the unapproved witness",
+      "command": "check", "policy": "examples/playground/policy-broad.json", "contract": "examples/playground/contract.json",
+      "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 1, "status": "violations_found",
+        "counts": {"checked": 3, "approved_access": 1, "violations": 1, "not_admitted": 1, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:demo-org/deploy-app:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:demo-org/deploy-app:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:demo-org/research-app:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+        ]}
+    },
+    {
+      "id": "P3.playground.check.corrected", "category": "playground",
+      "provenance": "Demo step 7; supplied Deny correction",
+      "command": "check", "policy": "examples/playground/policy-corrected.json", "contract": "examples/playground/contract.json",
+      "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 0, "status": "no_violations_found",
+        "counts": {"checked": 3, "approved_access": 1, "violations": 0, "not_admitted": 2, "indeterminate": 0},
+        "rows": [
+          {"sub": "repo:demo-org/deploy-app:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+          {"sub": "repo:demo-org/deploy-app:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+          {"sub": "repo:demo-org/research-app:ref:refs/heads/main", "approved": false, "status": "not_admitted", "resolution": "explicit_deny", "denied_by": ["/Statement/1"]}
+        ]}
+    },
+    {
+      "id": "P4.playground.diff.narrow-broad", "category": "playground",
+      "provenance": "Demo step 6",
+      "command": "diff", "before_policy": "examples/playground/policy-narrow.json", "after_policy": "examples/playground/policy-broad.json",
+      "contract": "examples/playground/contract.json", "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 1, "status": "new_violations_found",
+        "counts": {"compared": 3, "access_added": 1, "access_removed": 0, "unchanged_admitted": 1, "unchanged_not_admitted": 1, "indeterminate": 0, "new_violations": 1, "resolved_violations": 0, "persistent_violations": 0, "no_violation": 2},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "unchanged_not_admitted", "violation": "no_violation"}, {"access": "access_added", "violation": "new_violation"}],
+        "before_status": "no_violations_found", "after_status": "violations_found", "after_violations": 1}
+    },
+    {
+      "id": "P5.playground.diff.broad-corrected", "category": "playground",
+      "provenance": "Demo step 7",
+      "command": "diff", "before_policy": "examples/playground/policy-broad.json", "after_policy": "examples/playground/policy-corrected.json",
+      "contract": "examples/playground/contract.json", "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 0, "status": "no_new_violations_found",
+        "counts": {"compared": 3, "access_added": 0, "access_removed": 1, "unchanged_admitted": 1, "unchanged_not_admitted": 1, "indeterminate": 0, "new_violations": 0, "resolved_violations": 1, "persistent_violations": 0, "no_violation": 2},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "unchanged_not_admitted", "violation": "no_violation"}, {"access": "access_removed", "violation": "resolved_violation"}],
+        "before_status": "violations_found", "after_status": "no_violations_found", "after_violations": 0}
+    },
+    {
+      "id": "P6.playground.diff.broad-broad", "category": "playground",
+      "provenance": "Demo step 8; exit 0 is not the absence of existing violations",
+      "command": "diff", "before_policy": "examples/playground/policy-broad.json", "after_policy": "examples/playground/policy-broad.json",
+      "contract": "examples/playground/contract.json", "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 0, "status": "no_new_violations_found",
+        "counts": {"compared": 3, "access_added": 0, "access_removed": 0, "unchanged_admitted": 2, "unchanged_not_admitted": 1, "indeterminate": 0, "new_violations": 0, "resolved_violations": 0, "persistent_violations": 1, "no_violation": 2},
+        "changes": [{"access": "unchanged_admitted", "violation": "no_violation"}, {"access": "unchanged_not_admitted", "violation": "no_violation"}, {"access": "unchanged_admitted", "violation": "persistent_violation"}],
+        "before_status": "violations_found", "after_status": "violations_found", "after_violations": 1}
+    },
+    {
+      "id": "P7.playground.plan", "category": "playground",
+      "provenance": "Synthetic playground plan (labeled not a real export); after policy is broad with known demo-role ARN",
+      "command": "check-plan", "plan": "examples/playground/plan.json", "resource": "aws_iam_role.demo", "contract": "examples/playground/contract.json",
+      "identities": {"generated": "G9.playground.generate"}, "role": "arn:aws:iam::123456789012:role/demo-role",
+      "expect": {"exit": 1, "status": "violations_found",
+        "source": {"resource_pointer": "/resource_changes/0", "policy_pointer": "/resource_changes/0/change/after/assume_role_policy", "role_binding": "planned_arn_matched"},
+        "issues": [],
+        "check": {"status": "violations_found",
+          "counts": {"checked": 3, "approved_access": 1, "violations": 1, "not_admitted": 1, "indeterminate": 0},
+          "rows": [
+            {"sub": "repo:demo-org/deploy-app:ref:refs/heads/main", "approved": true, "status": "approved_access", "resolution": "allow_match"},
+            {"sub": "repo:demo-org/deploy-app:ref:refs/heads/feature/demo", "approved": false, "status": "not_admitted", "resolution": "no_allow_match"},
+            {"sub": "repo:demo-org/research-app:ref:refs/heads/main", "approved": false, "status": "violation", "resolution": "allow_match", "allowed_by": ["/Statement/0"]}
+          ]}}
+    }
+  ],
+  "not_run": [
+    {"id": "genuine-terraform-saved-plan", "reason": "Requires Terraform 1.16.5 and a provider mirror; covered by the opt-in internal/lab TestTerraformIntegration (GHOSTID_LAB_INTEGRATION=1), recorded separately"},
+    {"id": "real-captures", "reason": "No live AWS or GitHub capture exists; collector paths use synthetic fixtures (internal/githubcollect TestSyntheticPipeline)"}
+  ]
+}

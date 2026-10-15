@@ -359,6 +359,11 @@ Run formatting (empty output), vet, regular/uncached offline suites and native
 GhostID/helper builds. Real-CLI tests create clean temporary Git commits and
 verify all semantic cases, revision/provenance restrictions, base-control
 freezing and fault paths. Original compiled-binary tests remain intact.
+Block 15 adds the evaluation corpus, workloads and demo tests, the synthetic
+`internal/githubcollect` pipeline, and `internal/release` tests to the existing
+`go test ./...` step on Ubuntu and Windows. No workflow, protected control or
+CI gate helper changed. Demo tests use Windows PowerShell on Windows and `sh` on
+Ubuntu, and run PowerShell 7 subtests where `pwsh` is installed.
 Workflow validation uses the official actionlint v1.7.12 binary and published
 SHA-256 checksum, stored only in ignored tooling; it is not a module dependency.
 Linting and local execution do not establish hosted success.
@@ -374,7 +379,7 @@ Block 11 adds an independent **Terraform lab verification** job to Code CI.
 It acquires checksum-verified Terraform 1.16.5 and a locked AWS 6.68.0 mirror,
 then validates, mocks and exercises genuine account-free plans in a network
 namespace with loopback only. It has no cloud secrets/profiles, applies or real
-plan uploads. See the [lab runbook](../lab/terraform/README.md). This ci.yml
+plan uploads. See the [lab runbook](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md). This ci.yml
 change is a protected control difference and requires a separately reviewed
 maintainer exception; the policy gate is not weakened.
 

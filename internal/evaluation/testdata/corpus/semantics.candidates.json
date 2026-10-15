@@ -1,0 +1,52 @@
+[
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/release"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::210987654321:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "https://github.com/ghostid-lab",
+    "sub": "repo:ghostid-lab/production-deploy:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/Production-Deploy:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:GhostID-Lab/experimental:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "https://github.com/ghostid-lab",
+    "sub": "repo:ghostid-lab/experimental:ref:refs/heads/main"
+  },
+  {
+    "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+    "aud": "sts.amazonaws.com",
+    "sub": "repo:ghostid-lab/*:ref:refs/heads/main"
+  }
+]

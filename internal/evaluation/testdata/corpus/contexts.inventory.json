@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "providerArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+  "audiences": ["sts.amazonaws.com", "sts.amazonaws.com"],
+  "repositories": [
+    {
+      "owner": "ghostid-lab",
+      "name": "production-deploy",
+      "subjectFormat": "legacy",
+      "contexts": [
+        { "kind": "branch", "name": "feature/demo" },
+        { "kind": "tag", "name": "v1" },
+        { "kind": "environment", "name": "A:B" },
+        { "kind": "environment", "name": "A%3AB" },
+        { "kind": "environment", "name": "d\u00e9ploiement" },
+        { "kind": "pull_request" }
+      ]
+    },
+    {
+      "owner": "ghostid-lab",
+      "name": "experimental",
+      "subjectFormat": "immutable",
+      "ownerId": "123456",
+      "repositoryId": "987654",
+      "contexts": [
+        { "kind": "branch", "name": "main" },
+        { "kind": "environment", "name": "Production:V1" }
+      ]
+    }
+  ]
+}

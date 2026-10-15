@@ -9,7 +9,7 @@ role trust without this lab's ownership/permission/session/audience restrictions
 Its collection facts do not qualify these controlled OIDC/STS observations.
 
 The developer-only `ghostid-probe` records selected GitHub OIDC / AWS STS
-observations for the [Terraform lab](../lab/terraform/README.md). Public GhostID
+observations for the [Terraform lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md). Public GhostID
 commands, schemas, approval and policy semantics remain offline and unchanged.
 No SDK dependency, JWT signature verifier, SigV4 implementation, resource canary,
 account-wide collector or Terraform apply operation is added.
@@ -33,7 +33,7 @@ The contract approves only approved-repository main; experimental main is `/5`.
 Do not change approval or regenerate candidates after observing success.
 
 `experiment.json` is separate version-1 lab configuration. All fields in
-[the deliberately unconfigured example](../lab/oidc/experiment.example.json)
+[the deliberately unconfigured example](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/experiment.example.json)
 are required; unknown fields, wrong types, duplicate keys, trailing JSON and
 unsupported versions fail. Replace every placeholder with actual values.
 Hashes are lowercase SHA-256; the source revision is a full lowercase Git SHA.
@@ -176,7 +176,7 @@ silently become a complete suite through another successful run.
 
 All new-schema fields are required, with null for unavailable pointer facts.
 No existing GhostID schema gains fields. The exact types are in
-[types.go](../internal/labprobe/types.go).
+[types.go](https://github.com/changkevin51/GhostID/blob/main/internal/labprobe/types.go).
 
 | Object | Fields |
 |---|---|
@@ -216,6 +216,6 @@ only from collection. Broad static check still exits 1, even when the experiment
 matches expectations. No resource access, third-party control, production
 exploitability or exhaustive correctness is claimed.
 
-See [installation and execution](../lab/oidc/README.md), [contracts](contracts.md),
+See [installation and execution](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md), [contracts](contracts.md),
 [inventories](inventories.md), [reports](reporting.md), [diff](diff.md),
 [Terraform plans](terraform-plans.md) and [CI boundaries](ci.md).
