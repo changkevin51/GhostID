@@ -29,7 +29,7 @@ go build -o bin/ghostid-aws ./cmd/ghostid-aws
 
 Install a trusted official AWS CLI **2.37.12** separately. See the
 [AWS installation and integrity instructions](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
-and [Block 12's pinned-tool preparation](../lab/oidc/README.md).
+and [Block 12's pinned-tool preparation](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md).
 The collector verifies the version and records the executable's SHA-256; this
 does not authenticate the whole installation, local configuration or a signature.
 No tool installation or login occurs automatically.
@@ -342,7 +342,7 @@ provider audiences, or incorporate collection completeness automatically.
 
 ## Collection to offline check/diff
 
-Prepare an independent [Block 11 bundle](../lab/terraform/README.md) at
+Prepare an independent [Block 11 bundle](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md) at
 `bin/lab-immutable` with actual authorized settings. Authenticate an existing
 read-only profile separately. Deploy narrow only through the separately reviewed
 lab runbook. Keep exactly the same contract/candidate bytes for all comparisons.

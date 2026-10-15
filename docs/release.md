@@ -10,6 +10,8 @@ granted.
 Each archive contains `ghostid`, `ghostid-aws` and `ghostid-github`, the
 top-level `README.md`, `RELEASE-NOTES.md`, `docs/*.md`, the editable
 playground (`examples/playground/`) and `examples/github/selection.json`.
+Links to developer labs, source files and fixtures that are not packaged open
+the source repository; links to included documentation remain local.
 
 | Binary | Status |
 |---|---|
@@ -24,7 +26,7 @@ collection captures are never redistributed.
 | Target | Archive | Native evidence |
 |---|---|---|
 | windows/amd64 | `.zip` | Local suite, host smoke and manual demo |
-| linux/amd64 | `.tar.gz` | Hosted Code CI after the branch is pushed |
+| linux/amd64 | `.tar.gz` | Local Linux suite, extracted-archive smoke and demo with Go 1.27.2 |
 | darwin/arm64 | `.tar.gz` | Cross-compiled only; not natively tested |
 
 ## Procedure
@@ -96,16 +98,19 @@ archives are unsigned and are not published by this procedure.
 Evidence was recorded at implementation revision
 `1eda5ad535e93f51afbdf02d7337209fd8eb79ea` with a clean tree; details are in
 [evaluation](evaluation.md#recorded-run).
+The independent Linux review used clean revision
+`56328363e5a9258df25a1b45a588f273598ad207` and Go 1.27.2. For the final
+revision, also inspect its pull request's hosted Code CI results.
 
 | Area | Status | Evidence |
 |---|---|---|
 | Offline correctness and synthetic integration | **Verified locally** | Corpus 69/69 matched; pipeline 6/6 scenarios; full uncached offline suite, 20 packages pass |
-| Native platforms | **Windows verified locally** (Go 1.27.0, Windows PowerShell 5.1). Hosted Code CI (Ubuntu and Windows) and the Terraform lab job were green on `a9aebd2` (owner-reported). The hosted run of this block is **pending** the owner's push. PowerShell 7 not run locally; macOS **not run** | Local test logs; hosted CI after push |
+| Native platforms | **Windows and Linux verified locally** at the revisions above. Windows used Go 1.27.0 and Windows PowerShell 5.1; Linux used Go 1.27.2 and `sh`. PowerShell 7 not run locally; macOS **not run** | Local evaluation and packaging checks; hosted [base Code CI](https://github.com/changkevin51/GhostID/actions/runs/38661473944) passed on `a9aebd2`; consult the final revision's PR checks |
 | Optional installed AWS CLI and real Terraform protocol | **Run locally, account-free**, after tool hashes matched their pins; no network-namespace isolation locally | Opt-in `internal/lab`, `cmd/ghostid-lab`, Terraform lab, `TestInstalledCLIProtocol` and `internal/labprobe` passes; tool SHA-256 values in [evaluation](evaluation.md#recorded-run) |
 | Live AWS collector | **Not run** (implementation_ready) | – |
 | Live GitHub collector | **Not run** (implementation_ready) | – |
 | Controlled OIDC/STS six cases and cleanup | **Not run** | – |
-| Local RC packaging | **Dry run passed** at the implementation revision: all nine binaries `vcs.modified=false`, windows/amd64 host smoke passed, linux/amd64 and darwin/arm64 cross-compiled only. The RC is packaged from the docs-only results commit | `SHA256SUMS`, `build-manifest.json` and the repeatability comparison accompany the archives |
+| Local RC packaging | **Passed locally** on Windows at the implementation revision and Linux at `5632836`: all nine binaries had clean revision metadata; each host archive's smoke passed. The extracted Linux walkthrough also passed. macOS was cross-compiled only | `SHA256SUMS` and `build-manifest.json` accompany each build; rebuild from the final revision |
 
 ## Live follow-up checklist
 
@@ -120,7 +125,7 @@ needed.
   `selection.json` → collect → review readiness, qualifications and subject-mode
   sources → generate once → consume ([GitHub collection](github-collection.md)).
 - **OIDC/STS:** the six canonical cases plus narrow restoration and verified
-  cleanup ([OIDC lab](../lab/oidc/README.md), [live verification](live-verification.md)).
+  cleanup ([OIDC lab](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md), [live verification](live-verification.md)).
 
 The preview label may be dropped only after all three pass and a license is
 chosen.
@@ -130,8 +135,10 @@ chosen.
 - **License:** none exists. It blocks any public release; release notes state
   that no license is granted.
 - **Live validation:** the three checks above block any live-verified claim.
-- **Hosted CI:** pushing the branch runs PowerShell 7, Ubuntu `sh` and native
-  Linux evidence; merging is an owner decision.
+- **Hosted CI:** open a pull request targeting `main`, or manually dispatch
+  Code CI for the selected branch. A push to a feature branch alone does not
+  trigger this workflow; pushes to `main` do. Check the exact final revision's
+  Windows, Ubuntu and Terraform lab results before merging.
 - **Toolchain:** the local RC uses the developer toolchain; rebuild with the CI
   toolchain (Go 1.27.2) in a clean environment before publication.
 - Tagging, publishing and signing are out of scope.

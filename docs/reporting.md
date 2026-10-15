@@ -331,7 +331,7 @@ done
 ```
 
 
-The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authoritative
+The [Block 11 Terraform lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md) constructs HCL-authoritative
 policies with fixed contract/inventory inputs and prepares genuine account-free
 saved plans. Its developer helper is separate from the public CLI; optional cloud
 deployment and OIDC/STS verification require separate work.

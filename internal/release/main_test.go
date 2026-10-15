@@ -7,15 +7,59 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestPackagedDocumentationLinks(t *testing.T) {
+	source, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(t.TempDir(), "release")
+	files, err := stageSource(source, stage, "v0.1.0-rc.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)\)`)
+	for _, name := range files {
+		if !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		file := filepath.Join(stage, filepath.FromSlash(name))
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range links.FindAllSubmatch(data, -1) {
+			u, err := url.Parse(string(match[1]))
+			if err != nil {
+				t.Errorf("%s: invalid link %q: %v", name, match[1], err)
+				continue
+			}
+			if u.IsAbs() || u.Host != "" || u.Path == "" {
+				continue
+			}
+			target := filepath.Join(filepath.Dir(file), filepath.FromSlash(u.Path))
+			rel, err := filepath.Rel(stage, target)
+			if err != nil || filepath.IsAbs(u.Path) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				t.Errorf("%s: link %q escapes the archive", name, match[1])
+				continue
+			}
+			if _, err := os.Stat(target); err != nil {
+				t.Errorf("%s: link %q has no packaged target: %v", name, match[1], err)
+			}
+		}
+	}
+}
 
 func TestDeterministicArchives(t *testing.T) {
 	root := t.TempDir()

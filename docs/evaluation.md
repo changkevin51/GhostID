@@ -351,6 +351,27 @@ Skipped in the regular suite, with reasons:
 - `TestPlaygroundDemos` `repo/pwsh` and `archive/pwsh`: PowerShell 7 is not
   installed locally. These are not run, not passed.
 
+### Independent Linux review
+
+Clean revision `56328363e5a9258df25a1b45a588f273598ad207` was reviewed with Go
+1.27.2 on Linux amd64:
+
+- Formatting and vet passed, and all 20 packages passed their tests.
+- The 69-case corpus matched all expected outcomes across 188 invocations.
+  Its oracle SHA-256 matched the recorded Windows run above.
+- All six synthetic collector pipeline scenarios passed, as did workload
+  correctness and the source/archive-layout `sh` demos.
+- Release packaging built all nine binaries with the exact revision and
+  `vcs.modified=false`. Archive checksums matched. The extracted Linux archive
+  passed its seven smoke steps and the full `demo.sh --verify` walkthrough.
+- Windows and macOS binaries were cross-compiled in this review. PowerShell 7
+  was unavailable; optional installed-tool tests and performance benchmarks
+  were not rerun. No live collection or OIDC/STS checks were performed.
+
+Hosted evidence must be checked for the final revision. Code CI runs on pull
+requests targeting `main`, pushes to `main`, or manual dispatch; a feature
+branch push alone does not start it.
+
 ## Limitations
 
 - Accuracy is established only for this labeled corpus and the supported

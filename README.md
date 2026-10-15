@@ -143,8 +143,8 @@ Input formats: [contracts and candidates](docs/contracts.md),
 | Building from source | Go 1.23 or later |
 | `ghostid-aws` collection | AWS CLI 2.37.12 and an existing named profile ([protocol](docs/aws-collection.md)) |
 | `ghostid-github` collection | A token with read access to selected repositories ([protocol](docs/github-collection.md)) |
-| Terraform lab | Terraform 1.16.5 and a provider mirror ([lab](lab/terraform/README.md)) |
-| Controlled OIDC/STS lab | AWS sandbox, GitHub repositories, separate authorization ([lab](lab/oidc/README.md)) |
+| Terraform lab | Terraform 1.16.5 and a provider mirror ([lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md)) |
+| Controlled OIDC/STS lab | AWS sandbox, GitHub repositories, separate authorization ([lab](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md)) |
 | CI gate | GitHub Actions; see [CI](docs/ci.md) |
 
 `ghostid-ci`, `ghostid-lab` and `ghostid-probe` are developer tools built from
@@ -178,5 +178,5 @@ Packaging a local release candidate is described in [docs/release.md](docs/relea
 | [reporting](docs/reporting.md), [diff](docs/diff.md), [saved plans](docs/terraform-plans.md) | Output, comparison and plan rules |
 | [CI](docs/ci.md) | Code CI and policy regression gate |
 | [AWS collection](docs/aws-collection.md), [GitHub collection](docs/github-collection.md) | Optional read-only collectors |
-| [Terraform lab](lab/terraform/README.md), [OIDC lab](lab/oidc/README.md), [live verification](docs/live-verification.md) | Developer labs and live protocol |
+| [Terraform lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md), [OIDC lab](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md), [live verification](docs/live-verification.md) | Developer labs and live protocol |
 | [evaluation](docs/evaluation.md), [release](docs/release.md) | Evidence, performance, packaging, readiness |

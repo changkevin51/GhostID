@@ -264,7 +264,7 @@ state. The [plan tutorial](https://developer.hashicorp.com/terraform/tutorials/c
 also documents exporting saved plans. Exports can contain sensitive data; keep
 real exports out of version control. These steps are performed by the user with
 an existing Terraform setup, not by the public GhostID CLI or the adapter demos
-below. Block 11's separate [developer lab](../lab/terraform/README.md) can
+below. Block 11's separate [developer lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md) can
 prepare genuine fresh-state saved plans without an account.
 
 Windows PowerShell, using an existing saved plan:
@@ -300,7 +300,7 @@ success, avoiding empty/stale input being used as a successful export.
 
 ## Credential-free synthetic demonstrations
 
-All fixtures under [testdata/plans](../testdata/plans/README.md) are labeled
+All fixtures under [testdata/plans](https://github.com/changkevin51/GhostID/blob/main/testdata/plans/README.md) are labeled
 synthetic examples, not real exports. Reuse one six-context generated array,
 one production-main contract, one declared role, and one requested address:
 
@@ -413,7 +413,7 @@ not establish authentic token issuance, workflow reachability, attacker control,
 AWS role assumption, resource access, or whether the whole plan can deploy.
 
 
-The [Block 11 Terraform lab](../lab/terraform/README.md) constructs HCL-authoritative
+The [Block 11 Terraform lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md) constructs HCL-authoritative
 policies with fixed contract/inventory inputs and prepares genuine account-free
 saved plans. Its developer helper is separate from the public CLI; optional cloud
 deployment and OIDC/STS verification require separate work.
