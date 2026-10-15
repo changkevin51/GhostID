@@ -250,11 +250,106 @@ There are no CI thresholds and no extrapolation beyond these workloads.
 
 ### Results
 
-_Recorded in the results commit from a clean revision; see below._
+Recorded at revision `1eda5ad535e93f51afbdf02d7337209fd8eb79ea` with a clean
+tree. Host: Windows, amd64, 13th Gen Intel Core i7-13700H (20 logical CPUs),
+Go 1.27.0. Six samples per benchmark; median is the mean of the two middle
+samples. Raw output SHA-256:
+`0f3397ae9eb8e7a81c56c4238117237d0d4e39c6e28131a3b5a8c0181b300ea6`.
+
+| Benchmark | ns/op min | ns/op median | ns/op max | B/op median | allocs/op median |
+|---|---|---|---|---|---|
+| Generate/small | 18.9 µs | 19.8 µs | 21.2 µs | 16,872 | 398 |
+| Generate/medium | 1.26 ms | 1.34 ms | 1.68 ms | 1,217,624 | 26,090 |
+| Generate/large | 7.73 ms | 7.97 ms | 10.27 ms | 6,726,586 | 127,756 |
+| GenerateOverCap | 6.05 ms | 6.40 ms | 7.32 ms | 4,834,089 | 117,736.5 |
+| Check/small | 11.2 µs | 11.8 µs | 12.8 µs | 17,248 | 63 |
+| Check/medium | 1.57 ms | 1.64 ms | 1.68 ms | 1,779,330 | 6,010 |
+| Check/large | 7.91 ms | 8.10 ms | 8.90 ms | 19,106,794 | 69,917 |
+| Diff/small | 19.2 µs | 20.2 µs | 22.6 µs | 44,416 | 157 |
+| Diff/medium | 1.81 ms | 1.85 ms | 2.01 ms | 4,410,307 | 14,991 |
+| Diff/large | 20.24 ms | 21.47 ms | 22.70 ms | 48,546,620.5 | 160,003 |
+| CheckJSON/small | 36.2 µs | 38.9 µs | 43.3 µs | 32,490.5 | 6 |
+| CheckJSON/medium | 3.07 ms | 3.22 ms | 3.37 ms | 3,071,222 | 7 |
+| CheckJSON/large | 31.64 ms | 32.96 ms | 33.75 ms | 31,656,651 | 9 |
+| CheckText/small | 17.6 µs | 18.4 µs | 21.2 µs | 16,392 | 203 |
+| CheckText/medium | 1.28 ms | 1.32 ms | 1.47 ms | 1,214,976.5 | 14,756 |
+| CheckText/large | 13.30 ms | 14.20 ms | 16.30 ms | 15,868,522 | 141,756.5 |
+| CLI/generate/small | 60.06 ms | 62.04 ms | 62.63 ms | 44,173 | 300 |
+| CLI/generate/medium | 64.34 ms | 65.85 ms | 68.06 ms | 560,434 | 306 |
+| CLI/generate/large | 81.67 ms | 82.98 ms | 85.54 ms | 4,231,771 | 310.5 |
+| CLI/check-json/small | 62.49 ms | 63.05 ms | 63.33 ms | 69,443 | 303 |
+| CLI/check-json/medium | 73.11 ms | 74.38 ms | 79.75 ms | 4,232,463.5 | 312 |
+| CLI/check-json/large | 155.75 ms | 160.34 ms | 160.99 ms | 33,594,488.5 | 317 |
+| CLI/check-text/small | 62.05 ms | 63.02 ms | 67.09 ms | 53,086.5 | 302 |
+| CLI/check-text/medium | 65.98 ms | 67.71 ms | 69.72 ms | 1,085,817.5 | 309 |
+| CLI/check-text/large | 109.15 ms | 112.01 ms | 121.95 ms | 8,427,400.5 | 314 |
+| CLI/diff-json/small | 63.14 ms | 63.87 ms | 68.77 ms | 167,834 | 304 |
+| CLI/diff-json/medium | 89.68 ms | 93.23 ms | 100.13 ms | 8,427,368 | 313 |
+| CLI/diff-json/large | 333.76 ms | 345.19 ms | 355.00 ms | 134,260,762 | 321.5 |
+
+CLI B/op and allocs/op are measured in the benchmark process, which only
+starts the child and reads its pipe; they do not describe the child's memory.
+The roughly 60 ms floor of the small CLI runs is process creation, file I/O and
+piping on this host; the in-process equivalents take microseconds. No
+optimization was needed for these workloads, and no numbers are extrapolated
+beyond them.
+
+Workload input SHA-256 values (from `workloads/workloads.json`):
+
+| Workload | Inventory | Candidates |
+|---|---|---|
+| small | `4778278b16eb5a89bd82c6c987273d4f9983c44ece728c695a0c0afd95dc902a` | `ccea473f614a3ccf5a0b791e99d18b94a0dae841abbc4e2f18ffe34f8fe0478c` |
+| medium | `e6433536ca032a9f90134a79736941625622be827c1de825acb87b24af777494` | `33908c71db97309f53fd1a4e6a2eca0dcbd396c8122be48134eb39f4a89699cf` |
+| large | `83746616939ec85d1e1c48674247d0b088bd90fc03e863ab15957b7e15b15ebc` | `5ac64501580cdc93506f89baf346d420f8d527720d11b311501b3e1e353aed72` |
+| over-cap | `ce8fac9a9ac1d7fee49c1ed9742d576c6a5d31672cdfd13c4c000af9884cb494` | rejected, none |
 
 ## Recorded run
 
-_Recorded in the results commit from a clean revision._
+Revision `1eda5ad535e93f51afbdf02d7337209fd8eb79ea`, clean before and after
+(`git status --porcelain` empty), Windows amd64, Go 1.27.0.
+
+| Evidence | Result |
+|---|---|
+| Corpus (`TestCorpus`) | **pass**: 69 cases, 69 matched, 0 mismatched, 0 blocked; 188 invocations. Expected exits 27 × 0, 18 × 1, 11 × 2, 12 × 3, 1 expected block |
+| Corpus binary | SHA-256 `d8941a8ba306d10072f1228651ee8bf8c27acf755b978b332e019e1975eaa2a2`, `vcs.revision` as above, `vcs.modified=false` |
+| Oracle | `cases.json`, 80,446 bytes, SHA-256 `927eeacd4ad3af070e56f1db431aff37a27714a87d402cc7753b91fa5f73ee1e`; 53 consumed input files hashed in `corpus/summary.json` |
+| Workloads (`TestWorkloads`) | **pass**; dimension-derived counts matched, CLI generation equal to the in-process encoding |
+| Pipeline (`TestSyntheticPipeline`) | **pass**: complete-legacy, complete-immutable, operator-declared, custom-subject, binding-drift, aws-negatives |
+| Summary files | `corpus/summary.json` `c1a155fa4232b2c1cef14c38ebd3edb248cc77f9dabb5ea64473d779e9265269`, `pipeline/summary.json` `4c4859a692f2f40efb80d27c22d1db84d4b93af77dfc3d2c740c61ebd588a8d7`, `workloads/workloads.json` `a30bd3eb259ed25303671fe992c7120af84efe7f392ee9f0e644d63c7ab5e48f` |
+
+Supporting verification of the same tree, run immediately before it was
+committed:
+
+| Check | Result |
+|---|---|
+| `gofmt -l .`, `go vet ./...`, `GOOS=linux GOARCH=amd64 go vet ./...` | Clean |
+| `GOPROXY=off GOTOOLCHAIN=local go test -count=1 ./...` | All 20 packages pass (201 s; `internal/cigate` about 195 s) |
+| Native build and `linux/amd64`, `darwin/arm64` cross builds of `./...` | Pass; cross builds imply no native run |
+| `FuzzLike`, 10 s | Pass, no new corpus entries |
+| Opt-in `internal/lab` and `cmd/ghostid-lab` with real Terraform | Pass (genuine account-free saved plans) |
+| Terraform lab format, init/validate, model test (29) and plan-only mocked cloud test (6) | Pass, using the local provider mirror |
+| `internal/awscollect` `TestInstalledCLIProtocol` with the installed AWS CLI | Pass (synthetic loopback endpoint) |
+| `internal/labprobe` with installed Terraform and AWS CLI | Pass, including `TestAWSCLIProtocol` and `TestTerraformRenderIntegration` |
+| `demo.sh --verify` under Git Bash `sh` | Exit 0 (MSYS on Windows; not Linux evidence) |
+
+Tool integrity before the opt-in tests: the Terraform 1.16.5 windows_amd64 zip
+matched its pin `01700102b7291f95c0ab61394b55bfd5f57a12ac65632c2c1958691c8cf438ef`
+(`terraform.exe` `23d7e340d2113729932c1ed9e658af736fe9f9332b6b548508e23741b4376c58`);
+the AWS CLI 2.37.12 installer matched its pin
+`6bfcfaf5e2f630a4c6ea1abc78d3cd036abaff061da754383e63ddf66d402aa6`
+(`aws.exe` `87531320c28b6c2058339b09a7286afafb3da6a78dc69282c1054936b6b84b2e`).
+These local runs had no network-namespace isolation (hosted CI has it); they
+rely on the existing loopback guard and dummy settings. No AWS profile or
+credentials were set.
+
+Skipped in the regular suite, with reasons:
+
+- Two `FuzzLike` seeds skipped by the fuzz reference itself (input over its
+  32-byte bound or non-ASCII).
+- Four opt-in tests without their opt-in variables; each was then run
+  separately as listed above.
+- `TestPlaygroundDemos` `repo/pwsh` and `archive/pwsh`: PowerShell 7 is not
+  installed locally. These are not run, not passed.
 
 ## Limitations
 

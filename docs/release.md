@@ -93,15 +93,19 @@ archives are unsigned and are not published by this procedure.
 
 ## Readiness
 
+Evidence was recorded at implementation revision
+`1eda5ad535e93f51afbdf02d7337209fd8eb79ea` with a clean tree; details are in
+[evaluation](evaluation.md#recorded-run).
+
 | Area | Status | Evidence |
 |---|---|---|
-| Offline correctness and synthetic integration | _Recorded in the results commit_ | Corpus and pipeline summaries; full uncached offline suite ([evaluation](evaluation.md)) |
-| Native platforms | _Recorded in the results commit_ | Local test logs; hosted CI after push |
-| Optional installed AWS CLI and real Terraform protocol | _Recorded in the results commit_ | Opt-in test logs and tool SHA-256 values |
+| Offline correctness and synthetic integration | **Verified locally** | Corpus 69/69 matched; pipeline 6/6 scenarios; full uncached offline suite, 20 packages pass |
+| Native platforms | **Windows verified locally** (Go 1.27.0, Windows PowerShell 5.1). Hosted Code CI (Ubuntu and Windows) and the Terraform lab job were green on `a9aebd2` (owner-reported). The hosted run of this block is **pending** the owner's push. PowerShell 7 not run locally; macOS **not run** | Local test logs; hosted CI after push |
+| Optional installed AWS CLI and real Terraform protocol | **Run locally, account-free**, after tool hashes matched their pins; no network-namespace isolation locally | Opt-in `internal/lab`, `cmd/ghostid-lab`, Terraform lab, `TestInstalledCLIProtocol` and `internal/labprobe` passes; tool SHA-256 values in [evaluation](evaluation.md#recorded-run) |
 | Live AWS collector | **Not run** (implementation_ready) | – |
 | Live GitHub collector | **Not run** (implementation_ready) | – |
 | Controlled OIDC/STS six cases and cleanup | **Not run** | – |
-| Local RC packaging | _Recorded after packaging_ | `SHA256SUMS`, `build-manifest.json`, repeatability comparison |
+| Local RC packaging | **Dry run passed** at the implementation revision: all nine binaries `vcs.modified=false`, windows/amd64 host smoke passed, linux/amd64 and darwin/arm64 cross-compiled only. The RC is packaged from the docs-only results commit | `SHA256SUMS`, `build-manifest.json` and the repeatability comparison accompany the archives |
 
 ## Live follow-up checklist
 
