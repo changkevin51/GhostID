@@ -64,6 +64,7 @@ func TestPackagedDocumentationLinks(t *testing.T) {
 func TestDeterministicArchives(t *testing.T) {
 	root := t.TempDir()
 	files := map[string][]byte{
+		"LICENSE":                           []byte("GPL-3.0-only\n"),
 		"ghostid":                           []byte("binary"),
 		"examples/playground/demo.sh":       []byte("#!/bin/sh\nexit 0\n"),
 		"README.md":                         []byte("release"),
@@ -114,6 +115,7 @@ func checkZipArchive(t *testing.T, data []byte, files map[string][]byte, root st
 	}
 	wantNames := []string{
 		root + "/",
+		root + "/LICENSE",
 		root + "/README.md",
 		root + "/docs/",
 		root + "/docs/guide.md",
@@ -179,6 +181,7 @@ func checkTarArchive(t *testing.T, data []byte, files map[string][]byte, root st
 	reader := tar.NewReader(compressed)
 	wantNames := []string{
 		root + "/",
+		root + "/LICENSE",
 		root + "/README.md",
 		root + "/docs/",
 		root + "/docs/guide.md",
@@ -443,6 +446,7 @@ func TestParseFlags(t *testing.T) {
 
 func TestStageRequiresReleaseNotes(t *testing.T) {
 	source := t.TempDir()
+	writeTestFile(t, source, "LICENSE", []byte("GPL-3.0-only\n"))
 	writeTestFile(t, source, "README.md", []byte("README"))
 	writeTestFile(t, source, "docs/guide.md", []byte("docs"))
 	for _, name := range requiredPlaygroundFiles {
@@ -452,6 +456,15 @@ func TestStageRequiresReleaseNotes(t *testing.T) {
 	_, err := stageSource(source, filepath.Join(t.TempDir(), "stage"), "v0.1.0")
 	if err == nil || !strings.Contains(err.Error(), "RELEASE-NOTES.md") {
 		t.Fatalf("stage error = %v, want missing release notes", err)
+	}
+	writeTestFile(t, source, "docs/releases/v0.1.0.md", []byte("release notes"))
+	stage := filepath.Join(t.TempDir(), "stage")
+	if _, err := stageSource(source, stage, "v0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	license, err := os.ReadFile(filepath.Join(stage, "LICENSE"))
+	if err != nil || string(license) != "GPL-3.0-only\n" {
+		t.Fatalf("staged license = %q, error = %v", license, err)
 	}
 }
 

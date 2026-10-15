@@ -239,7 +239,7 @@ func packageRelease(cfg config) error {
 			"credentials and tokens",
 			"collection captures",
 		},
-		License: "none granted (no LICENSE file)",
+		License: "GPL-3.0-only",
 	}
 
 	targets := []targetSpec{{goos: "windows", arch: "amd64"}, {goos: "linux", arch: "amd64"}, {goos: "darwin", arch: "arm64"}}
