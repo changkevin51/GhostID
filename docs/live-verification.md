@@ -1,5 +1,9 @@
 # Controlled OIDC observations (Block 12)
 
+[GitHub metadata collection](github-collection.md) captures selected contexts
+and pinned workflow source without requesting JWTs. Its API-verified settings or
+operator-declared mode do not replace this protocol's token/STS observations.
+
 The separate general-purpose [AWS collector](aws-collection.md) reads selected
 role trust without this lab's ownership/permission/session/audience restrictions.
 Its collection facts do not qualify these controlled OIDC/STS observations.

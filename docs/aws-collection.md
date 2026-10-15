@@ -1,5 +1,10 @@
 # Read-only AWS collection (Block 13)
 
+The optional [GitHub collector](github-collection.md) independently exports
+selected-repository inventories. Review both manifests and verify selected
+artifact hashes before offline consumption; neither collector creates approval
+or proves that a workflow can issue a token or assume the selected role.
+
 `ghostid-aws` is a separate optional collector. It exports deployed role trust
 policies for ordinary offline [check](contracts.md) and [diff](diff.md).
 Collection never evaluates admission or approval, generates intent/candidates,

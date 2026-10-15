@@ -1,5 +1,9 @@
 # Exact approval contracts (Block 5)
 
+[GitHub collection](github-collection.md) can supply inventories for candidate
+generation. Discovery is not approval: author contracts independently, review
+subject-mode assumptions/coverage, and retain the exact full-tuple rules below.
+
 The optional [AWS collector](aws-collection.md) exports deployed policy files;
 contracts remain independently supplied intent. Raw check does not validate
 collection manifests, provider metadata or account-wide completeness.

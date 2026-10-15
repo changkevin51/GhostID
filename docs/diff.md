@@ -1,5 +1,9 @@
 # Fixed-input policy comparisons (Block 9)
 
+For [GitHub-collected inventories](github-collection.md), review coverage and
+generate once. Freeze that one candidate array and independent contract for both
+policies; do not recollect or regenerate separate before/after candidate sets.
+
 The optional [AWS collector](aws-collection.md) can supply selected deployed
 before/after raw policies. Verify collection status and file hashes separately;
 diff neither authenticates manifests nor reconciles missing collection scope.

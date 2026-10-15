@@ -1,5 +1,10 @@
 # Offline context inventories (Block 6)
 
+The optional [GitHub collector](github-collection.md) exports this unchanged
+schema from explicitly selected metadata and qualified subject modes. Review
+collection readiness/provenance first; partial inventories reduce coverage.
+Generation remains offline and does not establish token-producing reachability.
+
 [AWS collection](aws-collection.md) does not create or infer inventories from
 trust patterns. Supply these independent generated candidate bytes to offline
 checks/diffs of individually selected exported policies.

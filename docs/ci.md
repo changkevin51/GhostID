@@ -1,5 +1,9 @@
 # Code CI and policy regression gate
 
+Block 14's optional [GitHub collector](github-collection.md) adds synthetic
+account-free tests only. Workflows/gate controls are unchanged; no token,
+scheduled collection, live GitHub request or snapshot upload is added.
+
 Block 13's optional [AWS collector](aws-collection.md) is covered by account-free
 tests and native compiled-command tests in the existing code jobs. No collector
 credentials, OIDC permissions, live scans or bundle uploads are configured; the
