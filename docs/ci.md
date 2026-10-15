@@ -359,6 +359,11 @@ Run formatting (empty output), vet, regular/uncached offline suites and native
 GhostID/helper builds. Real-CLI tests create clean temporary Git commits and
 verify all semantic cases, revision/provenance restrictions, base-control
 freezing and fault paths. Original compiled-binary tests remain intact.
+Block 15 adds the evaluation corpus, workloads and demo tests, the synthetic
+`internal/githubcollect` pipeline, and `internal/release` tests to the existing
+`go test ./...` step on Ubuntu and Windows. No workflow, protected control or
+CI gate helper changed. Demo tests use Windows PowerShell on Windows and `sh` on
+Ubuntu, and run PowerShell 7 subtests where `pwsh` is installed.
 Workflow validation uses the official actionlint v1.7.12 binary and published
 SHA-256 checksum, stored only in ignored tooling; it is not a module dependency.
 Linting and local execution do not establish hosted success.

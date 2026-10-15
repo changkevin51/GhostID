@@ -4,6 +4,10 @@
 - Build: `go build -o bin/ghostid ./cmd/ghostid` (Windows: `bin/ghostid.exe`)
 - Verify: `gofmt -l .` (expect no output), `go vet ./...`, `go test ./...`
 - Offline check: `GOPROXY=off GOTOOLCHAIN=local go test -count=1 ./...`
+- Evaluation: `GHOSTID_EVALUATION_OUT=<abs-existing-dir> go test -count=1 -run '^(TestCorpus|TestWorkloads)$' ./internal/evaluation`; `GHOSTID_EVALUATION_OUT=<abs-existing-dir> go test -count=1 -run '^TestSyntheticPipeline$' ./internal/githubcollect`
+- Benchmarks: `go test -run '^$' -bench . -benchmem -count 6 ./internal/evaluation`
+- Demo: `powershell -NoProfile -ExecutionPolicy Bypass -File examples/playground/demo.ps1 -Verify` / `sh examples/playground/demo.sh --verify`
+- RC packaging: `go run ./internal/release -version vX.Y.Z[-rc.N] -revision <40-hex> -out bin/release/<version>`
 - Optional matcher fuzzing: `go test -run '^$' -fuzz=FuzzLike -fuzztime=10s ./internal/policy`
 - On Windows, if `go` is not on PATH, use `C:\Program Files\Go\bin\go.exe`.
 
@@ -32,3 +36,6 @@
 - The supported subset and classification rules are defined in `docs/supported-semantics.md`. Keep code, tests and that doc consistent.
 - Tests use independently written expected values (decisions, mismatched fields, pointer lists). Never derive expected values from the implementation's output, and don't assert on reason wording.
 - Eval exits: 0 supported evaluation, 2 indeterminate, 3 error. Check/check-plan exits: 0 no violations among supplied candidates, 1 complete supported violations, 2 indeterminate with known violations retained, 3 usage/input/selection/binding/reporting error. Diff exits: 0 no new violations, 1 complete supported new violations, 2 indeterminate with known findings retained, 3 usage/input/binding/execution/reporting error. Generate exits: 0 success/help, 3 usage/input/cap/output error. Stdout carries JSON by default; check, check-plan and diff accept `--format text`, with identical verdict exits and empty stderr on successful analysis. Preserve existing command bytes/schemas; default and explicit JSON output must remain byte-identical.
+- `internal/evaluation` is test-only: its hand-derived strict oracle `testdata/cases.json` has no update/golden mode and never derives expectations from output or reason prose. It uses a freshly built CLI, staged workspaces, three-format comparison, dimension-derived workload counts, benchmarks and demo tests. `GHOSTID_EVALUATION_OUT` must be an existing absolute directory; tests create fresh `corpus/`, `workloads/` and `pipeline/` leaves and fail if present; unset, they write nothing. `internal/githubcollect/pipeline_test.go` applies the documented review gate before any core command and states its boundary. Details are in `docs/evaluation.md`.
+- Playground `demo.ps1` (Windows PowerShell 5.1 and 7, ASCII-only) and `demo.sh` (POSIX sh, LF) generate once, use `--format text`, stop with exit 3 on errors, and `-Verify`/`--verify` exits 1 when any exit differs from the unmodified example. Keep `try.ps1` compatible.
+- `internal/release` is a developer-only packager (package main, never shipped): clean `core.autocrlf=false` clone at an explicit revision, verified build information, allowlist staging with fail-closed exclusion/secret checks, deterministic archives, `SHA256SUMS`, `build-manifest.json`, host-only smoke, and atomic output. Ship only `ghostid`, `ghostid-aws` and `ghostid-github`; never redistribute AWS CLI, Terraform or captures. Readiness and preview labels live in `docs/release.md`; never claim live verification or a license that does not exist.
