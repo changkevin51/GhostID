@@ -23,10 +23,13 @@ approved identity that the policy denies is not a violation.
 | Offline analysis (`eval`, `generate`, `check`, `check-plan`, `diff`) | Implemented; verified by the offline suite and an independent labeled corpus ([evaluation](docs/evaluation.md)) |
 | Optional read-only collectors (`ghostid-aws`, `ghostid-github`) | implementation_ready; verified with synthetic account-free fixtures only |
 | Live AWS collection, live GitHub collection, controlled OIDC/STS six cases | **Not performed** |
-| License | **Not yet chosen**; no license is granted |
+| License | [GNU GPLv3](LICENSE) (`GPL-3.0-only`) |
 
 This is a preview, not a live-verified release. See the
 [readiness table](docs/release.md#readiness) for evidence and blockers.
+
+GhostID is licensed under the GNU General Public License version 3 only.
+See [LICENSE](LICENSE) for the full terms.
 
 ## Who uses it
 

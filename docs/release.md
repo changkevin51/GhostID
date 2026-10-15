@@ -2,13 +2,13 @@
 
 GhostID v0.1.0-rc.1 is a **preview**. It is verified offline and natively on
 the platforms listed below. Live AWS collection, live GitHub collection and the
-controlled OIDC/STS cases have **not** been performed, and no license has been
-granted.
+controlled OIDC/STS cases have **not** been performed. GhostID is licensed under
+the [GNU General Public License version 3 only](../LICENSE) (`GPL-3.0-only`).
 
 ## Contents and platforms
 
 Each archive contains `ghostid`, `ghostid-aws` and `ghostid-github`, the
-top-level `README.md`, `RELEASE-NOTES.md`, `docs/*.md`, the editable
+top-level `LICENSE`, `README.md`, `RELEASE-NOTES.md`, `docs/*.md`, the editable
 playground (`examples/playground/`) and `examples/github/selection.json`.
 Links to developer labs, source files and fixtures that are not packaged open
 the source repository; links to included documentation remain local.
@@ -127,13 +127,11 @@ needed.
 - **OIDC/STS:** the six canonical cases plus narrow restoration and verified
   cleanup ([OIDC lab](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md), [live verification](live-verification.md)).
 
-The preview label may be dropped only after all three pass and a license is
-chosen.
+The preview label may be dropped only after all three pass.
 
 ## Owner decisions and blockers
 
-- **License:** none exists. It blocks any public release; release notes state
-  that no license is granted.
+- **License:** GPL-3.0-only; include `LICENSE` in every release archive.
 - **Live validation:** the three checks above block any live-verified claim.
 - **Hosted CI:** open a pull request targeting `main`, or manually dispatch
   Code CI for the selected branch. A push to a feature branch alone does not
