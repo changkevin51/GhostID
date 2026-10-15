@@ -48,6 +48,7 @@ jobs:
           $formatted = @(gofmt -l .)
           $formatExit = $LASTEXITCODE
           if ($formatExit -ne 0 -or $formatted.Count -ne 0) {
+            $formatted | Write-Output
             throw 'Formatting check failed'
           }
           go vet ./...
