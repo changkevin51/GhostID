@@ -42,7 +42,7 @@ func stageSource(source, destination, version string) ([]string, error) {
 	if err := os.MkdirAll(destination, 0o755); err != nil {
 		return nil, err
 	}
-	files := []string{"LICENSE", "README.md", "assets/ghostid-banner.png"}
+	files := []string{"LICENSE", "README.md", "assets/ghostid-banner.jpg"}
 	docs, err := os.ReadDir(filepath.Join(source, "docs"))
 	if err != nil {
 		return nil, fmt.Errorf("read docs: %w", err)

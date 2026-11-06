@@ -448,7 +448,7 @@ func TestStageRequiresReleaseNotes(t *testing.T) {
 	source := t.TempDir()
 	writeTestFile(t, source, "LICENSE", []byte("GPL-3.0-only\n"))
 	writeTestFile(t, source, "README.md", []byte("README"))
-	writeTestFile(t, source, "assets/ghostid-banner.png", []byte("banner fixture"))
+	writeTestFile(t, source, "assets/ghostid-banner.jpg", []byte("banner fixture"))
 	writeTestFile(t, source, "docs/guide.md", []byte("docs"))
 	for _, name := range requiredPlaygroundFiles {
 		writeTestFile(t, source, filepath.ToSlash(filepath.Join("examples", "playground", name)), []byte("fixture"))

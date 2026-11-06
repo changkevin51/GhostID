@@ -1,6 +1,6 @@
 # GhostID
 
-![GhostID — GitHub Actions OIDC and AWS trust policy analysis](assets/ghostid-banner.png)
+![GhostID — GitHub Actions OIDC and AWS trust policy analysis](assets/ghostid-banner.jpg)
 
 GhostID is an offline CLI for GitHub Actions OIDC federation into AWS IAM roles.
 It answers one question: **does a role's trust policy admit a supplied identity
