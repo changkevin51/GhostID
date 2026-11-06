@@ -8,7 +8,8 @@ the [GNU General Public License version 3 only](../LICENSE) (`GPL-3.0-only`).
 ## Contents and platforms
 
 Each archive contains `ghostid`, `ghostid-aws` and `ghostid-github`, the
-top-level `LICENSE`, `README.md`, `RELEASE-NOTES.md`, `docs/*.md`, the editable
+top-level `LICENSE`, `README.md`, `RELEASE-NOTES.md`, `assets/ghostid-banner.png`,
+`docs/*.md`, the editable
 playground (`examples/playground/`) and `examples/github/selection.json`.
 Links to developer labs, source files and fixtures that are not packaged open
 the source repository; links to included documentation remain local.
