@@ -2,94 +2,78 @@
 
 ![GhostID — GitHub Actions OIDC and AWS trust policy analysis](assets/ghostid-banner.jpg)
 
-GhostID is an offline CLI for GitHub Actions OIDC federation into AWS IAM roles.
-It answers one question: **does a role's trust policy admit a supplied identity
-outside the set you explicitly approved?**
+[![Code CI on main](https://github.com/changkevin51/GhostID/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/changkevin51/GhostID/actions/workflows/ci.yml)
+[![License GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
+[![Project status: preview](https://img.shields.io/badge/status-preview-orange)](docs/release.md#readiness)
 
-GitHub Actions can deploy to AWS without stored keys: a workflow presents a
-short-lived GitHub identity, and the role's trust policy decides which
-identities may become that role. A policy that trusts every repository in an
-organization, rather than one repository's `main` branch, can let an
-experimental project deploy to production. GhostID finds such a concrete
-supplied counterexample and shows the policy conditions responsible.
+**Find GitHub Actions identities that an AWS IAM role trusts beyond your approval list.**
 
-An identity is the exact tuple `providerArn` + `aud` + `sub`. Your approval
-contract lists the identities you intend to allow, independently of the policy.
-Approval is exact, case-sensitive and untrimmed, and is an upper bound: an
-approved identity that the policy denies is not a violation.
+GhostID is an offline CLI for reviewing GitHub Actions OIDC trust policies.
+For each unapproved identity admitted by a policy, it reports the exact
+identity and the matching policy statements and conditions.
 
-## Status: v0.1.0-rc.1 preview
+[Quickstart](#quickstart) · [Commands](#commands) · [Documentation](#documentation) · [Releases](https://github.com/changkevin51/GhostID/releases)
 
-| Area | State |
-|---|---|
-| Offline analysis (`eval`, `generate`, `check`, `check-plan`, `diff`) | Implemented; verified by the offline suite and an independent labeled corpus ([evaluation](docs/evaluation.md)) |
-| Optional read-only collectors (`ghostid-aws`, `ghostid-github`) | implementation_ready; verified with synthetic account-free fixtures only |
-| Live AWS collection, live GitHub collection, controlled OIDC/STS six cases | **Not performed** |
-| License | [GNU GPLv3](LICENSE) (`GPL-3.0-only`) |
+## What GhostID checks
 
-This is a preview, not a live-verified release. See the
-[readiness table](docs/release.md#readiness) for evidence and blockers.
+- **Trust policy review.** Check an IAM trust policy or a Terraform saved
+  plan against an independent approval contract and a supplied candidate set.
+- **Policy regressions.** Compare before and after policies with the same
+  contract and candidates. The GitHub Actions gate can fail a pull request
+  when it introduces a new violation.
+- **Traceable findings.** Inspect the admitted identity, matching Allow
+  statements and condition-level evidence in text or JSON.
 
-GhostID is licensed under the GNU General Public License version 3 only.
-See [LICENSE](LICENSE) for the full terms.
+## Quickstart
 
-## Who uses it
+Run the offline playground from the repository root. It uses synthetic inputs
+and needs no AWS account, GitHub token, AWS CLI or Terraform.
 
-- **A solo developer** deploying a site or app to AWS from GitHub Actions:
-  check that only your repository's `main` branch can assume the deploy role,
-  and compare before you change the trust policy.
-- **A team** reviewing deployment boundaries: run `check` on deployed policies
-  and `check-plan` on Terraform saved plans before merging, and use the CI
-  regression gate so new violations fail a pull request.
-
-The [guide](docs/guide.md) covers both workflows with real inputs.
-
-## Five-minute offline quickstart
-
-No AWS account, GitHub token, AWS CLI, Terraform or network access is needed.
-Build with Go 1.23 or later, or unpack a release archive and skip the build.
+Build with Go 1.23 or later using the commands below. To use a
+[release archive](https://github.com/changkevin51/GhostID/releases), choose
+Windows x64, Linux x64 or macOS Apple silicon, compare its SHA-256 with the
+value in `SHA256SUMS`, then run only the demo command from the extracted folder.
 
 ```powershell
 # Windows PowerShell 5.1 or PowerShell 7, from the repository root
 go build -o bin/ghostid.exe ./cmd/ghostid
-powershell -NoProfile -ExecutionPolicy Bypass -File .\examples\playground\demo.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\examples\playground\demo.ps1 -Verify
 ```
 
 ```sh
 # macOS / Linux
 go build -o bin/ghostid ./cmd/ghostid
-sh examples/playground/demo.sh
+sh examples/playground/demo.sh --verify
 ```
 
-The demo generates candidates once, shows a narrow policy with no violation, a
-broad policy admitting an unapproved repository, the diff that introduced it,
-the Deny correction, and why diff exit 0 can still hide an existing violation.
-Edit the JSON files and rerun; see the [playground](examples/playground/README.md).
-
-## How data flows
+The broad policy admits an unapproved repository's `main` branch. Here is an
+excerpt from the demo report.
 
 ```text
- declared intent                      observations (optional collectors)
- ---------------                      ----------------------------------
- contract.json  (approved tuples)     ghostid-github -> inventory.json (reviewed)
- inventory.json (repos, contexts) <---'
-        |                             ghostid-aws    -> trust-policy.json (reviewed)
-        v                             terraform show -json -> plan.json
- ghostid generate  (once)                       |
-        |                                       v
-        v                             policy file / saved plan
- candidates.json (frozen) ----------> ghostid check | check-plan | diff
-                                               |
-                                               v
-                                      JSON or text report + exit code
+status: violations_found
+counts: checked=3 approved_access=1 violations=1 not_admitted=1 indeterminate=0
+…
+candidate "/2": status=violation approved=false decision=matches_trust resolution=allow_match
+  …
+  sub: "repo:demo-org/research-app:ref:refs/heads/main"
+  …
+  allowed_by: policy "/Statement/0"
 ```
 
-Collectors never approve identities or evaluate policies. Generation never reads
-policies or contracts. The core `ghostid` binary makes no network calls and
-needs no credentials. Only the optional collectors make explicitly invoked,
-read-only calls: `ghostid-github` sends HTTPS GET requests to the GitHub API,
-and `ghostid-aws` runs the external AWS CLI. The developer Terraform lab runs a
-locally installed Terraform.
+The demo also shows the narrow policy, the change that introduced the violation,
+and the explicit Deny that resolves it. Details and editable inputs are in the
+[playground guide](examples/playground/README.md).
+
+## Analyze your own policy
+
+1. Write a [contract](docs/contracts.md) listing approved identities as exact
+   `providerArn`, `aud` and `sub` tuples.
+2. Supply candidates directly or use `ghostid generate` with an explicit
+   [inventory](docs/inventories.md). For a diff, reuse the same candidate file
+   and contract on both sides.
+3. Run `check` on a trust policy, `check-plan` on a Terraform saved-plan JSON
+   export, or `diff` on a proposed policy change. The
+   [usage guide](docs/guide.md) has copyable examples.
 
 ## Commands
 
@@ -115,30 +99,19 @@ Input formats: [contracts and candidates](docs/contracts.md),
 [inventories](docs/inventories.md), [saved plans](docs/terraform-plans.md),
 [diff](docs/diff.md), [text reports](docs/reporting.md).
 
-## What a result means
+## Scope and validation
 
-- **Violation** (exit 1): a concrete supplied identity the policy admits and the
-  contract does not approve. It is static evidence, unverified against AWS.
-- **No violation** (exit 0): none among the supplied candidates. Candidates are
-  a finite search space; this is not proof that no other identity is admitted.
-- **Indeterminate** (exit 2): the policy uses something outside the
-  [supported subset](docs/supported-semantics.md). It is neither safe nor unsafe.
-- **Diff exit 0** means no *new* violation. Persistent violations stay in the
-  report; use `check` to judge the current policy.
+GhostID evaluates the [supported trust policy subset](docs/supported-semantics.md)
+against the candidates you supply. A finding describes static policy admission.
+Token issuance, role assumption and AWS resource access require separate
+verification. A `diff` exit of 0 means no **new** violation was found. Use
+`check` to see current violations within the supplied candidate set.
 
-## Trust and evidence boundaries
-
-- A clean check covers only the supplied candidates; it is not an exhaustive proof.
-- The `--role` label does not authenticate which deployed role a raw policy belongs to.
-- Collected metadata is not approval; the contract must come from you.
-- A branch, environment or pinned workflow file existing does not prove a workflow
-  can obtain a token for it.
-- Policy admission does not prove token issuance, attacker control, successful role
-  assumption or resource access.
-- Collection completeness, operator declarations, artifact hashes and live
-  verification establish different things. SHA-256 values show local
-  consistency, not authenticity.
-- GhostID is not a general AWS scanner or a comprehensive security product.
+The core CLI has an offline test suite and an independent 69-case evaluation
+corpus. The optional read-only AWS and GitHub collectors have been tested with
+synthetic inputs. Live collector tests and the controlled OIDC/STS lab are
+still pending. See the [evaluation](docs/evaluation.md) and
+[release readiness](docs/release.md#readiness) for details.
 
 ## Tools per workflow
 
@@ -171,7 +144,7 @@ go test -run '^$' -bench . -benchmem -count 6 ./internal/evaluation
 go test -run '^$' -fuzz=FuzzLike -fuzztime=10s ./internal/policy
 ```
 
-Packaging a local release candidate is described in [docs/release.md](docs/release.md).
+See [release packaging](docs/release.md) for the build process and checksums.
 
 ## Documentation
 
@@ -185,3 +158,8 @@ Packaging a local release candidate is described in [docs/release.md](docs/relea
 | [AWS collection](docs/aws-collection.md), [GitHub collection](docs/github-collection.md) | Optional read-only collectors |
 | [Terraform lab](https://github.com/changkevin51/GhostID/blob/main/lab/terraform/README.md), [OIDC lab](https://github.com/changkevin51/GhostID/blob/main/lab/oidc/README.md), [live verification](docs/live-verification.md) | Developer labs and live protocol |
 | [evaluation](docs/evaluation.md), [release](docs/release.md) | Evidence, performance, packaging, readiness |
+
+## License
+
+GhostID is licensed under the GNU General Public License version 3 only.
+See [LICENSE](LICENSE) for the full terms.
